@@ -15,7 +15,10 @@ import TransaksiPage from './pages/TransaksiPage';
 import KalenderTransaksi from './components/KalenderTransaksi';
 import DompetPage from './pages/DompetPage';
 import KursPage from './pages/KursPage';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import LoginModal from './components/LoginModal';
+import { supabase, isSupabaseEnabled } from './supabaseClient';
+import { clearSupabaseFamilyCache } from './api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AreaChart,
   Area,
@@ -41,6 +44,7 @@ import {
   TrendingUp,
   Check,
   Loader2,
+  LogOut,
 } from 'lucide-react';
 import { apiGet, apiPost } from './api';
 
@@ -74,14 +78,47 @@ const isSudahDibaca = (tx, aktor) => {
 };
 
 export default function App() {
+  const [session, setSession] = useState(null);
+  const [authChecked, setAuthChecked] = useState(!isSupabaseEnabled);
   const [openAddTx, setOpenAddTx] = useState(false);
   const [tab, setTab] = useState('dashboard');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [dashboard, setDashboard] = useState(null);
-  const [tagihan, setTagihan] = useState([]);
-  const [budgetList, setBudgetList] = useState([]);
-  const [tabunganList, setTabunganList] = useState([]);
+  const [dashboard, setDashboard] = useState(() => {
+    try {
+      const raw = localStorage.getItem('keuangan_cache_v1');
+      return raw ? JSON.parse(raw)?.dashboard ?? null : null;
+    } catch {
+      return null;
+    }
+  });
+  const [tagihan, setTagihan] = useState(() => {
+    try {
+      const raw = localStorage.getItem('keuangan_cache_v1');
+      const arr = raw ? JSON.parse(raw)?.tagihan : null;
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  });
+  const [budgetList, setBudgetList] = useState(() => {
+    try {
+      const raw = localStorage.getItem('keuangan_cache_v1');
+      const arr = raw ? JSON.parse(raw)?.budgetList : null;
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  });
+  const [tabunganList, setTabunganList] = useState(() => {
+    try {
+      const raw = localStorage.getItem('keuangan_cache_v1');
+      const arr = raw ? JSON.parse(raw)?.tabunganList : null;
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  });
   const [openPlusMenu, setOpenPlusMenu] = useState(false);
   const strukInputRef = useRef(null);
   const [scanning, setScanning] = useState(false);
@@ -92,7 +129,9 @@ export default function App() {
   const [overlay, setOverlay] = useState({
     open: false,
     label: 'Memproses...',
-    sublabel: 'Sinkron ke Google Sheets',
+    sublabel: isSupabaseEnabled
+      ? 'Sinkron ke Supabase'
+      : 'Sinkron ke Google Sheets',
   });
   const [aktorAktif, setAktorAktif] = useState(
     () => localStorage.getItem('keuangan_role') || 'Suami',
@@ -108,6 +147,18 @@ export default function App() {
   );
 
   useEffect(() => {
+    if (!dashboard) return;
+    try {
+      localStorage.setItem(
+        'keuangan_cache_v1',
+        JSON.stringify({ dashboard, tagihan, budgetList, tabunganList }),
+      );
+    } catch {
+      // abaikan jika kuota localStorage penuh
+    }
+  }, [dashboard, tagihan, budgetList, tabunganList]);
+
+  useEffect(() => {
     const sheetKurs = Number(
       dashboard?.kursUSD ?? dashboard?.kurs?.usd ?? dashboard?.saham?.kursUSD,
     );
@@ -121,6 +172,168 @@ export default function App() {
     const num = Number(nextKurs) || 16000;
     setKursUSD(num);
     localStorage.setItem('keuangan_kurs_usd', String(num));
+  };
+
+  const [editTx, setEditTx] = useState(null);
+  const [deletingTxId, setDeletingTxId] = useState(null);
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = useCallback((message, kind = 'success', duration = 2200) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message, kind });
+    if (duration > 0) {
+      toastTimerRef.current = setTimeout(() => {
+        setToast(null);
+      }, duration);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const loadAll = useCallback(
+    async ({ withOverlay = true, isInitial = false } = {}) => {
+      if (isSupabaseEnabled && !session) {
+        setLoading(false);
+        setOverlay((prev) => ({ ...prev, open: false }));
+        return;
+      }
+
+      setLoading(true);
+      setError('');
+      if (withOverlay) {
+        setOverlay({
+          open: true,
+          label: isInitial
+            ? 'Menyiapkan data keluarga...'
+            : 'Menyinkronkan data...',
+          sublabel: 'Mengambil saldo dompet, cicilan, budget & tabungan',
+        });
+      }
+      try {
+        const [dashRes, tgRes, budgetRes, tabunganRes] =
+          await Promise.allSettled([
+            apiGet('dashboard'),
+            apiGet('tagihan'),
+            apiGet('budget'),
+            apiGet('tabungan'),
+          ]);
+
+        if (dashRes.status === 'fulfilled') {
+          setDashboard(dashRes.value);
+        } else {
+          throw dashRes.reason;
+        }
+
+        setTagihan(
+          tgRes.status === 'fulfilled' && Array.isArray(tgRes.value)
+            ? tgRes.value
+            : [],
+        );
+        if (
+          budgetRes.status === 'fulfilled' &&
+          Array.isArray(budgetRes.value)
+        ) {
+          setBudgetList(budgetRes.value);
+        }
+        if (
+          tabunganRes.status === 'fulfilled' &&
+          Array.isArray(tabunganRes.value)
+        ) {
+          setTabunganList(tabunganRes.value);
+        }
+      } catch (err) {
+        setError(
+          err?.message ||
+            (isSupabaseEnabled
+              ? 'Gagal memuat data dari Supabase'
+              : 'Gagal memuat data dari Google Sheets'),
+        );
+      } finally {
+        setLoading(false);
+        if (withOverlay) {
+          setOverlay((prev) => ({ ...prev, open: false }));
+        }
+      }
+    },
+    [session],
+  );
+
+  useEffect(() => {
+    if (!isSupabaseEnabled || !supabase) {
+      setAuthChecked(true);
+      return;
+    }
+
+    let active = true;
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      setSession(data?.session ?? null);
+      setAuthChecked(true);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!active) return;
+      clearSupabaseFamilyCache();
+      setSession(nextSession ?? null);
+      setAuthChecked(true);
+      if (!nextSession) {
+        setDashboard(null);
+        setTagihan([]);
+        setBudgetList([]);
+        setTabunganList([]);
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authChecked) return;
+    if (isSupabaseEnabled && !session) {
+      setLoading(false);
+      setOverlay((prev) => ({ ...prev, open: false }));
+      return;
+    }
+    const hasCache = Boolean(localStorage.getItem('keuangan_cache_v1'));
+    loadAll({ withOverlay: !hasCache, isInitial: true });
+  }, [authChecked, session, loadAll]);
+
+  const handleLogout = async () => {
+    if (!isSupabaseEnabled || !supabase) return;
+    await supabase.auth.signOut();
+    clearSupabaseFamilyCache();
+    try {
+      localStorage.removeItem('keuangan_cache_v1');
+    } catch {
+      // ignore
+    }
+    setSession(null);
+    setDashboard(null);
+    setTagihan([]);
+    setBudgetList([]);
+    setTabunganList([]);
+    setError('');
+    showToast('Berhasil keluar dari akun keluarga', 'success', 2000);
+  };
+
+  const handleRefreshDashboard = (nextDash) => {
+    const dash = nextDash?.data ?? nextDash;
+    if (dash && typeof dash === 'object' && !Array.isArray(dash)) {
+      setDashboard(dash);
+    } else {
+      loadAll({ withOverlay: false });
+    }
   };
 
   const handleRestoreTrash = async (item) => {
@@ -277,15 +490,6 @@ export default function App() {
     });
     if (Array.isArray(updated)) setTabunganList(updated);
     return updated;
-  };
-
-  const handleRefreshDashboard = (nextDash) => {
-    const dash = nextDash?.data ?? nextDash;
-    if (dash && typeof dash === 'object' && !Array.isArray(dash)) {
-      setDashboard(dash);
-    } else {
-      loadAll();
-    }
   };
 
   const markTxReadLocally = (txId, aktor) => {
@@ -487,27 +691,6 @@ export default function App() {
     }).length;
   }, [dashboard, aktorAktif]);
 
-  const [editTx, setEditTx] = useState(null);
-  const [deletingTxId, setDeletingTxId] = useState(null);
-  const [toast, setToast] = useState(null);
-  const toastTimerRef = useRef(null);
-
-  const showToast = (message, kind = 'success', duration = 2200) => {
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    setToast({ message, kind });
-    if (duration > 0) {
-      toastTimerRef.current = setTimeout(() => {
-        setToast(null);
-      }, duration);
-    }
-  };
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    };
-  }, []);
-
   const handleSimpanTx = async (payload) => {
     const isEdit = Boolean(editTx && editTx.id);
     if (isEdit) {
@@ -517,7 +700,10 @@ export default function App() {
     }
     setEditTx(null);
     await loadAll({ withOverlay: false });
-    showToast(isEdit ? 'Perubahan transaksi disimpan' : 'Transaksi tersimpan', 'success');
+    showToast(
+      isEdit ? 'Perubahan transaksi disimpan' : 'Transaksi tersimpan',
+      'success',
+    );
   };
 
   const handleHapusTx = async (t) => {
@@ -548,62 +734,6 @@ export default function App() {
     }
   };
 
-  async function loadAll({ withOverlay = true, isInitial = false } = {}) {
-    setLoading(true);
-    setError('');
-    if (withOverlay) {
-      setOverlay({
-        open: true,
-        label: isInitial
-          ? 'Menyiapkan data keluarga...'
-          : 'Menyinkronkan data...',
-        sublabel: 'Mengambil saldo dompet, cicilan, budget & tabungan',
-      });
-    }
-    try {
-      const [dashRes, tgRes, budgetRes, tabunganRes] = await Promise.allSettled(
-        [
-          apiGet('dashboard'),
-          apiGet('tagihan'),
-          apiGet('budget'),
-          apiGet('tabungan'),
-        ],
-      );
-
-      if (dashRes.status === 'fulfilled') {
-        setDashboard(dashRes.value);
-      } else {
-        throw dashRes.reason;
-      }
-
-      setTagihan(
-        tgRes.status === 'fulfilled' && Array.isArray(tgRes.value)
-          ? tgRes.value
-          : [],
-      );
-      if (budgetRes.status === 'fulfilled' && Array.isArray(budgetRes.value)) {
-        setBudgetList(budgetRes.value);
-      }
-      if (
-        tabunganRes.status === 'fulfilled' &&
-        Array.isArray(tabunganRes.value)
-      ) {
-        setTabunganList(tabunganRes.value);
-      }
-    } catch (err) {
-      setError(err?.message || 'Gagal memuat data dari Google Sheets');
-    } finally {
-      setLoading(false);
-      if (withOverlay) {
-        setOverlay((prev) => ({ ...prev, open: false }));
-      }
-    }
-  }
-
-  useEffect(() => {
-    loadAll({ withOverlay: true, isInitial: true });
-  }, []);
-
   const chartData = useMemo(() => {
     const map = dashboard?.pengeluaranPerBulan || {};
     const keys = Object.keys(map).sort();
@@ -618,6 +748,8 @@ export default function App() {
     if (!chartData.length) return 0;
     return Math.max(...chartData.map((d) => d.total));
   }, [chartData]);
+
+  const needsLogin = isSupabaseEnabled && authChecked && !session;
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#3D3129] pb-28 max-w-md mx-auto relative">
@@ -656,6 +788,7 @@ export default function App() {
             <Bell className="w-4 h-4 text-[#735844]" />
           </button>
           <button
+            type="button"
             onClick={() => setOpenTrash(true)}
             className="w-9 h-9 rounded-full bg-white border border-[#EDE6DF] shadow-xs flex items-center justify-center active:scale-95 transition hover:bg-[#FDF2F0]"
             title="Riwayat Hapus (Trash)"
@@ -663,8 +796,9 @@ export default function App() {
             <Trash2 className="w-4 h-4 text-[#B85C4F]" />
           </button>
           <button
+            type="button"
             onClick={() => loadAll({ withOverlay: true, isInitial: false })}
-            disabled={loading || overlay.open}
+            disabled={loading || overlay.open || needsLogin}
             className="w-9 h-9 rounded-full bg-white border border-[#EDE6DF] shadow-xs flex items-center justify-center active:scale-95 transition hover:bg-[#F7F2EC] disabled:opacity-50"
             title="Muat ulang"
           >
@@ -672,6 +806,16 @@ export default function App() {
               className={`w-4 h-4 text-[#735844] ${loading ? 'animate-spin' : ''}`}
             />
           </button>
+          {isSupabaseEnabled && session && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-9 h-9 rounded-full bg-white border border-[#EDE6DF] shadow-xs flex items-center justify-center active:scale-95 transition hover:bg-[#FDF2F0]"
+              title="Keluar akun keluarga"
+            >
+              <LogOut className="w-4 h-4 text-[#735844]" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -683,12 +827,9 @@ export default function App() {
         )}
 
         <div key={tab} className="tab-fade-in space-y-4">
-          {/* TAB 1: DASHBOARD */}
           {tab === 'dashboard' && (
             <div className="space-y-4">
-              {/* HERO CARD SALDO — GRADIENT ESPRESSO PREMIUM */}
               <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#4B392C] via-[#6E5340] to-[#8C6D56] p-5 text-white shadow-lg shadow-[#6E5340]/20">
-                {/* Dekorasi cahaya halus */}
                 <div className="pointer-events-none absolute -top-10 -right-10 w-36 h-36 rounded-full bg-white/10 blur-2xl" />
                 <div className="pointer-events-none absolute -bottom-12 -left-8 w-32 h-32 rounded-full bg-[#F5DFC6]/10 blur-2xl" />
 
@@ -742,7 +883,6 @@ export default function App() {
                     </span>
                   </div>
 
-                  {/* SUB-CARD PEMASUKAN & PENGELUARAN */}
                   <div className="grid grid-cols-2 gap-2.5 mt-4">
                     <div className="rounded-2xl bg-white/12 backdrop-blur-sm border border-white/15 p-3">
                       <div className="flex items-center gap-1.5 text-[10px] text-white/75 font-medium">
@@ -771,12 +911,10 @@ export default function App() {
                 </div>
               </div>
 
-              {/* QUICK MENU (SAHAM, EMAS, CICILAN, BUDGET, TABUNGAN, TAGIHAN) */}
               <div className="bg-white/70 border border-[#EDE6DF] rounded-3xl p-3 shadow-xs">
                 <QuickMenu onSelect={(menuId) => setTab(menuId)} />
               </div>
 
-              {/* SMOOTH AREA CHART */}
               <div className="bg-white border border-[#EDE6DF] rounded-3xl p-4 shadow-xs">
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <div className="flex items-center gap-2.5">
@@ -903,7 +1041,6 @@ export default function App() {
             </div>
           )}
 
-          {/* TAB 2: TAGIHAN & RUTIN */}
           {tab === 'tagihan' && (
             <TagihanPage
               tagihan={tagihan}
@@ -914,7 +1051,6 @@ export default function App() {
             />
           )}
 
-          {/* TAB 3: TRANSAKSI + FILTER AKTOR */}
           {tab === 'riwayat' && (
             <TransaksiPage
               txList={dashboard?.txList || []}
@@ -932,7 +1068,6 @@ export default function App() {
             />
           )}
 
-          {/* TAB 4: DOMPET */}
           {tab === 'dompet' && (
             <DompetPage
               dompetList={dompetList}
@@ -980,7 +1115,12 @@ export default function App() {
           )}
 
           {tab === 'profile' && (
-            <ProfilePage dashboard={dashboard} onRefresh={loadAll} />
+            <ProfilePage
+              dashboard={dashboard}
+              onRefresh={loadAll}
+              session={session}
+              onLogout={handleLogout}
+            />
           )}
 
           {tab === 'tabungan' && (
@@ -1026,8 +1166,8 @@ export default function App() {
 
       {/* BOTTOM NAVIGATION (5 MENU) */}
       <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white/90 backdrop-blur-lg border-t border-[#EDE6DF] rounded-t-3xl px-3 py-2 flex items-center justify-around z-30 shadow-[0_-4px_20px_rgba(61,49,41,0.05)]">
-        {/* 1. Beranda */}
         <button
+          type="button"
           onClick={() => setTab('dashboard')}
           className={`flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition active:scale-95 ${
             tab === 'dashboard' ? 'text-[#6E5340]' : 'text-[#9A8E85]'
@@ -1045,8 +1185,8 @@ export default function App() {
           <span className="text-[10px] font-semibold">Beranda</span>
         </button>
 
-        {/* 2. Dompet */}
         <button
+          type="button"
           onClick={() => setTab('dompet')}
           className={`flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition active:scale-95 ${
             tab === 'dompet' ? 'text-[#6E5340]' : 'text-[#9A8E85]'
@@ -1064,7 +1204,6 @@ export default function App() {
           <span className="text-[10px] font-semibold">Dompet</span>
         </button>
 
-        {/* 3. Tombol Tengah: + */}
         <div className="flex-1 flex justify-center">
           <input
             ref={strukInputRef}
@@ -1075,8 +1214,9 @@ export default function App() {
             onChange={handleStrukSelected}
           />
           <button
+            type="button"
             onClick={() => setOpenPlusMenu(true)}
-            disabled={scanning}
+            disabled={scanning || needsLogin}
             className="-mt-8 w-14 h-14 rounded-full bg-gradient-to-br from-[#6E5340] to-[#8C6D56] text-white shadow-lg shadow-[#6E5340]/30 border-4 border-[#FAF8F5] flex items-center justify-center active:scale-90 transition disabled:opacity-70"
             title="Tambah Transaksi"
           >
@@ -1090,8 +1230,8 @@ export default function App() {
           </button>
         </div>
 
-        {/* 4. Transaksi */}
         <button
+          type="button"
           onClick={() => setTab('riwayat')}
           className={`relative flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition active:scale-95 ${
             tab === 'riwayat' ? 'text-[#6E5340]' : 'text-[#9A8E85]'
@@ -1114,8 +1254,8 @@ export default function App() {
           <span className="text-[10px] font-semibold">Transaksi</span>
         </button>
 
-        {/* 5. Profil */}
         <button
+          type="button"
           onClick={() => setTab('profile')}
           className={`flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition active:scale-95 ${
             tab === 'profile' ? 'text-[#6E5340]' : 'text-[#9A8E85]'
@@ -1234,6 +1374,15 @@ export default function App() {
         onRestore={handleRestoreTrash}
         onDeletePermanent={handleHapusPermanenTrash}
       />
+
+      {needsLogin && (
+        <LoginModal
+          onSuccess={(nextSession) => {
+            setSession(nextSession);
+            setError('');
+          }}
+        />
+      )}
 
       {toast && (
         <div
