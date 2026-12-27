@@ -1,0 +1,557 @@
+import { useMemo, useState } from 'react';
+import {
+  TrendingUp,
+  TrendingDown,
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+} from 'lucide-react';
+
+const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+
+const rpSingkat = (n) => {
+  const num = Number(n) || 0;
+  const abs = Math.abs(num);
+  if (abs >= 1_000_000_000) {
+    return `${(num / 1_000_000_000).toFixed(1).replace('.', ',')}M`;
+  }
+  if (abs >= 1_000_000) {
+    return `${(num / 1_000_000).toFixed(1).replace('.', ',')}jt`;
+  }
+  if (abs >= 1_000) {
+    return `${Math.round(num / 1_000)}rb`;
+  }
+  return String(Math.round(num));
+};
+
+const PALETTE = ['#8C6D56', '#4F7A5E', '#D98A3C', '#4D7C8A', '#C8AD96'];
+
+export default function SahamAlokasiCard({
+  saham,
+  riwayatSahamMingguan = [],
+  totalRealizedPL = 0,
+  kursUSD = 16000,
+}) {
+  const [pasarFilter, setPasarFilter] = useState('SEMUA'); // 'SEMUA' | 'IDX' | 'US'
+  const [showSparkDetail, setShowSparkDetail] = useState(false);
+
+  const rawItems = useMemo(() => {
+    if (Array.isArray(saham?.list)) return saham.list;
+    if (Array.isArray(saham?.items)) return saham.items;
+    return [];
+  }, [saham]);
+
+  const { globalIdxPct, globalUsPct, idxRatio, usRatio } = useMemo(() => {
+    let sumIdx = 0;
+    let sumUs = 0;
+
+    for (const it of rawItems) {
+      const isUSD =
+        String(it?.mataUang || '').toUpperCase() === 'USD' ||
+        String(it?.pasar || '').toUpperCase() === 'US';
+      const mult = isUSD ? Number(kursUSD) || 16000 : 1;
+      const qty = Number(it?.qty) || 0;
+      const avg = Number(it?.hargaAvg ?? it?.avgPrice ?? 0);
+      const hargaNow = Number(it?.hargaSekarang ?? it?.harga ?? avg);
+      const nilai = Number(it?.nilai ?? it?.nilaiIDR) || qty * hargaNow * mult;
+
+      if (isUSD) sumUs += nilai;
+      else sumIdx += nilai;
+    }
+
+    const sumAll = sumIdx + sumUs;
+    const iRatio = sumAll > 0 ? sumIdx / sumAll : 0;
+    const uRatio = sumAll > 0 ? sumUs / sumAll : 0;
+    const iPct = sumAll > 0 ? Math.round(iRatio * 100) : 0;
+    const uPct = sumAll > 0 ? Math.max(0, 100 - iPct) : 0;
+
+    return {
+      globalIdxPct: iPct,
+      globalUsPct: uPct,
+      idxRatio: iRatio,
+      usRatio: uRatio,
+    };
+  }, [rawItems, kursUSD]);
+
+  const items = useMemo(() => {
+    return rawItems.filter((it) => {
+      const pasar = String(
+        it?.pasar || (it?.mataUang === 'USD' ? 'US' : 'IDX'),
+      ).toUpperCase();
+      if (pasarFilter === 'IDX') return pasar === 'IDX';
+      if (pasarFilter === 'US') return pasar === 'US';
+      return true;
+    });
+  }, [rawItems, pasarFilter]);
+
+  const { totalNilai, totalModal, segments, topMover, worstMover } =
+    useMemo(() => {
+      let nilaiSum = 0;
+      let modalSum = 0;
+
+      const mapped = items.map((it) => {
+        const isUSD =
+          String(it?.mataUang || '').toUpperCase() === 'USD' ||
+          String(it?.pasar || '').toUpperCase() === 'US';
+        const mult = isUSD ? Number(kursUSD) || 16000 : 1;
+        const qty = Number(it?.qty) || 0;
+        const avg = Number(it?.hargaAvg ?? it?.avgPrice ?? 0);
+        const hargaNow = Number(it?.hargaSekarang ?? it?.harga ?? avg);
+        const nilai =
+          Number(it?.nilai ?? it?.nilaiIDR) || qty * hargaNow * mult;
+        const modal = qty * avg * mult;
+        const pl =
+          it?.pl != null && !Number.isNaN(Number(it.pl))
+            ? Number(it.pl)
+            : nilai - modal;
+        const pct = modal > 0 ? (pl / modal) * 100 : 0;
+
+        nilaiSum += nilai;
+        modalSum += modal;
+
+        const labelTicker =
+          String(it?.ticker || '')
+            .replace(/^IDX:/i, '')
+            .trim() || 'SAHAM';
+
+        return { ticker: labelTicker, nilai, modal, pl, pct };
+      });
+
+      const sortedByPL = [...mapped].sort((a, b) => b.pl - a.pl);
+      const best = sortedByPL[0] || null;
+      const worst =
+        sortedByPL.length > 0 ? sortedByPL[sortedByPL.length - 1] : null;
+
+      const byNilai = [...mapped].sort((a, b) => b.nilai - a.nilai);
+      const top = byNilai.slice(0, 4);
+      const restNilai = byNilai.slice(4).reduce((acc, x) => acc + x.nilai, 0);
+      const grouped =
+        restNilai > 0 ? [...top, { ticker: 'Lainnya', nilai: restNilai }] : top;
+
+      const segs = grouped.map((g, i) => ({
+        ...g,
+        color: PALETTE[i % PALETTE.length],
+        pct: nilaiSum > 0 ? Math.round((g.nilai / nilaiSum) * 100) : 0,
+      }));
+
+      return {
+        totalNilai: nilaiSum,
+        totalModal: modalSum,
+        segments: segs,
+        topMover: best,
+        worstMover: worst,
+      };
+    }, [items, kursUSD]);
+
+  const totalPL = totalNilai - totalModal;
+  const pctPL = totalModal > 0 ? (totalPL / totalModal) * 100 : 0;
+  const isGain = totalPL >= 0;
+
+  // Donut SVG geometry (segmented with gap)
+  const radius = 44;
+  const circumference = 2 * Math.PI * radius;
+  const gap = segments.length > 1 ? 6 : 0;
+
+  let accumulatedOffset = 0;
+  const donutSlices = segments.map((seg) => {
+    const ratio = totalNilai > 0 ? seg.nilai / totalNilai : 0;
+    const dashLen = Math.max(0, ratio * circumference - gap);
+    const offset = -accumulatedOffset;
+    accumulatedOffset += ratio * circumference;
+    return { ...seg, dashLen, offset };
+  });
+
+  // Sparkline & detail titik mengikuti filter pasar
+  const { sparkPoints, sparkLabels, sparkDelta, sparkEntries } = useMemo(() => {
+    const rows = Array.isArray(riwayatSahamMingguan)
+      ? riwayatSahamMingguan
+      : [];
+    const ratio =
+      pasarFilter === 'IDX' ? idxRatio : pasarFilter === 'US' ? usRatio : 1;
+
+    if (rows.length < 2) {
+      const base = totalNilai || 100;
+      const now = new Date();
+      const fmt = (daysAgo) => {
+        const d = new Date(now);
+        d.setDate(d.getDate() - daysAgo);
+        return d.toLocaleDateString('id-ID', {
+          day: '2-digit',
+          month: 'short',
+        });
+      };
+      const pts = [base * 0.92, base * 0.95, base * 0.94, base * 0.98, base];
+      const lbls = [fmt(28), fmt(21), fmt(14), fmt(7), fmt(0)];
+      const entries = pts.map((v, i) => ({
+        label: lbls[i],
+        nilai: v,
+        delta: i === 0 ? 0 : v - pts[i - 1],
+      }));
+      return {
+        sparkPoints: pts,
+        sparkLabels: lbls,
+        sparkDelta: pts[pts.length - 1] - pts[0],
+        sparkEntries: entries,
+      };
+    }
+
+    const entries = rows.map((r, i) => {
+      let val = Number(r?.nilaiAkhir) || 0;
+      if (pasarFilter === 'IDX' && r?.nilaiIDX != null) {
+        val = Number(r.nilaiIDX) || 0;
+      } else if (pasarFilter === 'US' && r?.nilaiUS != null) {
+        val = Number(r.nilaiUS) || 0;
+      } else if (pasarFilter !== 'SEMUA') {
+        val = val * ratio;
+      }
+
+      const harian = Array.isArray(r?.harian) ? r.harian : [];
+      const firstOrLast =
+        i === 0
+          ? harian[0]?.tanggal
+          : i === rows.length - 1
+            ? harian[harian.length - 1]?.tanggal
+            : null;
+      const label = String(
+        firstOrLast || r?.tanggal || r?.label || r?.key || `M-${i + 1}`,
+      );
+
+      return { label, nilai: val };
+    });
+
+    const withDelta = entries.map((e, i) => ({
+      ...e,
+      delta: i === 0 ? 0 : e.nilai - entries[i - 1].nilai,
+    }));
+
+    const pts = withDelta.map((e) => e.nilai);
+    const lbls = withDelta.map((e) => e.label);
+
+    return {
+      sparkPoints: pts,
+      sparkLabels: lbls,
+      sparkDelta: pts[pts.length - 1] - pts[0],
+      sparkEntries: withDelta,
+    };
+  }, [riwayatSahamMingguan, pasarFilter, idxRatio, usRatio, totalNilai]);
+
+  const sparkPath = useMemo(() => {
+    const w = 320;
+    const h = 58;
+    const min = Math.min(...sparkPoints);
+    const max = Math.max(...sparkPoints);
+    const span = max - min || 1;
+
+    const coords = sparkPoints.map((v, idx) => {
+      const x = (idx / (sparkPoints.length - 1)) * w;
+      const y = h - 8 - ((v - min) / span) * (h - 18);
+      return { x, y };
+    });
+
+    const line = coords
+      .map(
+        (pt, i) =>
+          `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`,
+      )
+      .join(' ');
+    const area = `${line} L ${w} ${h} L 0 ${h} Z`;
+    const last = coords[coords.length - 1];
+    return { line, area, last };
+  }, [sparkPoints]);
+
+  const isDeltaGain = sparkDelta >= 0;
+  const sparkStroke = isGain ? '#4F7A5E' : '#B85C4F';
+
+  return (
+    <div className="bg-white border border-[#EDE6DF] rounded-[24px] p-4 shadow-xs space-y-3.5">
+      <style>{`
+        @keyframes donutSweep {
+          from { stroke-dashoffset: ${circumference}; }
+        }
+        @keyframes sparkDraw {
+          from { stroke-dashoffset: 600; }
+          to { stroke-dashoffset: 0; }
+        }
+        @keyframes pulseRing {
+          0% { transform: scale(0.85); opacity: 0.85; }
+          70% { transform: scale(1.9); opacity: 0; }
+          100% { transform: scale(1.9); opacity: 0; }
+        }
+        .m3-donut-seg {
+          animation: donutSweep 0.8s cubic-bezier(0.2, 0, 0, 1) both;
+        }
+        .m3-spark-line {
+          stroke-dasharray: 600;
+          animation: sparkDraw 1s cubic-bezier(0.2, 0, 0, 1) forwards;
+        }
+        .m3-pulse-dot {
+          transform-box: fill-box;
+          transform-origin: center;
+          animation: pulseRing 2.1s ease-out infinite;
+        }
+      `}</style>
+
+      {/* Header */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="space-y-1">
+          <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide bg-[#F3ECE5] text-[#8C6D56]">
+            RINGKASAN PORTOFOLIO
+          </span>
+          <h3 className="text-base font-bold text-[#3D3129]">
+            Alokasi & Tren Saham
+          </h3>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${
+                isGain
+                  ? 'bg-[#4F7A5E]/15 text-[#4F7A5E]'
+                  : 'bg-[#B85C4F]/15 text-[#B85C4F]'
+              }`}
+            >
+              {isGain ? '+' : ''}
+              {pctPL.toFixed(1).replace('.', ',')}% ({isGain ? '+' : ''}
+              {rp(totalPL)})
+            </span>
+            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FAF8F5] border border-[#EDE6DF] text-[#8A7E75] tabular-nums">
+              Realized {Number(totalRealizedPL) >= 0 ? '+' : ''}
+              {rpSingkat(totalRealizedPL)}
+            </span>
+          </div>
+        </div>
+
+        <div className="text-right space-y-1.5">
+          <div className="inline-flex p-0.5 rounded-full bg-[#F3ECE5] border border-[#EDE6DF]">
+            {[
+              { id: 'SEMUA', label: 'Semua' },
+              { id: 'IDX', label: 'IDX' },
+              { id: 'US', label: 'US' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setPasarFilter(tab.id)}
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition ${
+                  pasarFilter === tab.id
+                    ? 'bg-[#8C6D56] text-white'
+                    : 'text-[#3D3129]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div className="text-lg font-bold text-[#3D3129] tabular-nums">
+            {rp(totalNilai)}
+          </div>
+        </div>
+      </div>
+
+      {/* Donut + Legend */}
+      <div className="grid grid-cols-[120px_1fr] items-center gap-3">
+        <div className="relative w-[120px] h-[120px] flex items-center justify-center">
+          <svg
+            key={`${pasarFilter}-${items.length}`}
+            viewBox="0 0 120 120"
+            className="w-full h-full -rotate-90"
+          >
+            <circle
+              cx="60"
+              cy="60"
+              r={radius}
+              fill="none"
+              stroke="#F3ECE5"
+              strokeWidth="13"
+            />
+            {donutSlices.map((s, idx) => (
+              <circle
+                key={`${s.ticker}-${idx}`}
+                cx="60"
+                cy="60"
+                r={radius}
+                fill="none"
+                stroke={s.color}
+                strokeWidth="13"
+                strokeLinecap="round"
+                strokeDasharray={`${s.dashLen} ${circumference}`}
+                strokeDashoffset={s.offset}
+                className="m3-donut-seg"
+              />
+            ))}
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+            <span className="text-[10px] text-[#8A7E75]">
+              {items.length} Emiten
+            </span>
+            <span className="text-xs font-bold text-[#3D3129] tabular-nums">
+              Rp {rpSingkat(totalNilai)}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+          {segments.map((seg) => (
+            <div key={seg.ticker} className="flex items-start gap-1.5 min-w-0">
+              <span
+                className="w-2.5 h-2.5 rounded-full mt-1 shrink-0"
+                style={{ backgroundColor: seg.color }}
+              />
+              <div className="min-w-0">
+                <div className="font-bold text-[#3D3129] truncate tabular-nums">
+                  {seg.ticker} • {seg.pct}%
+                </div>
+                <div className="text-[11px] text-[#8A7E75] tabular-nums">
+                  Rp {rpSingkat(seg.nilai)}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Top Gainer / Top Loser Chips */}
+      {(topMover || worstMover) && (
+        <div className="flex flex-wrap gap-1.5 text-[10px]">
+          {topMover && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#4F7A5E]/10 text-[#4F7A5E] font-semibold tabular-nums">
+              <TrendingUp className="w-3 h-3" />
+              Top: {topMover.ticker} ({topMover.pct >= 0 ? '+' : ''}
+              {topMover.pct.toFixed(1).replace('.', ',')}%)
+            </span>
+          )}
+          {worstMover && worstMover.pl < 0 && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#B85C4F]/10 text-[#B85C4F] font-semibold tabular-nums">
+              <TrendingDown className="w-3 h-3" />
+              Tertinggal: {worstMover.ticker} (
+              {worstMover.pct.toFixed(1).replace('.', ',')}%)
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Sparkline + Meta Pills */}
+      <div className="bg-[#FAF8F5] border border-[#EDE6DF] rounded-2xl p-3 space-y-2">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => setShowSparkDetail((v) => !v)}
+            className="inline-flex items-center gap-1 font-semibold text-[#3D3129]"
+          >
+            <span>
+              Tren Nilai Portofolio (
+              {pasarFilter === 'SEMUA' ? 'Semua' : pasarFilter})
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-[#8C6D56] transition-transform ${
+                showSparkDetail ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+              isDeltaGain
+                ? 'bg-[#4F7A5E]/15 text-[#4F7A5E]'
+                : 'bg-[#B85C4F]/15 text-[#B85C4F]'
+            }`}
+          >
+            Δ {isDeltaGain ? '+' : ''}
+            {rp(sparkDelta)}
+          </span>
+        </div>
+
+        <svg
+          key={`spark-${pasarFilter}-${sparkPoints.join('-')}`}
+          viewBox="0 0 320 58"
+          className="w-full h-14 overflow-visible"
+        >
+          <defs>
+            <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={sparkStroke} stopOpacity="0.28" />
+              <stop offset="100%" stopColor={sparkStroke} stopOpacity="0.0" />
+            </linearGradient>
+          </defs>
+          <path d={sparkPath.area} fill="url(#sparkGrad)" />
+          <path
+            d={sparkPath.line}
+            fill="none"
+            stroke={sparkStroke}
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            className="m3-spark-line"
+          />
+          <circle
+            cx={sparkPath.last.x}
+            cy={sparkPath.last.y}
+            r="7"
+            fill={sparkStroke}
+            className="m3-pulse-dot"
+          />
+          <circle
+            cx={sparkPath.last.x}
+            cy={sparkPath.last.y}
+            r="4"
+            fill={sparkStroke}
+            stroke="#FFFFFF"
+            strokeWidth="2"
+          />
+        </svg>
+
+        <div className="flex items-center justify-between text-[10px] text-[#8A7E75] tabular-nums px-0.5">
+          <span>{sparkLabels[0]}</span>
+          <span>{sparkLabels[Math.floor((sparkLabels.length - 1) / 2)]}</span>
+          <span>{sparkLabels[sparkLabels.length - 1]}</span>
+        </div>
+
+        {showSparkDetail && (
+          <div className="pt-2 border-t border-[#EDE6DF] space-y-1 text-[11px]">
+            {sparkEntries.map((entry, i) => {
+              const up = entry.delta > 0;
+              const down = entry.delta < 0;
+              return (
+                <div
+                  key={`${entry.label}-${i}`}
+                  className="flex items-center justify-between tabular-nums"
+                >
+                  <span className="text-[#8A7E75]">{entry.label}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-[#3D3129]">
+                      {rp(entry.nilai)}
+                    </span>
+                    <span
+                      className={`font-bold ${
+                        up
+                          ? 'text-[#4F7A5E]'
+                          : down
+                            ? 'text-[#B85C4F]'
+                            : 'text-[#8A7E75]'
+                      }`}
+                    >
+                      {i === 0
+                        ? 'Awal'
+                        : `${up ? '+' : ''}${rpSingkat(entry.delta)}`}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-1.5 text-[10px] text-[#3D3129]">
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white border border-[#EDE6DF] text-[#4F7A5E] font-semibold">
+            <TrendingUp className="w-3 h-3" />
+            P/L: {isGain ? '+' : ''}
+            {pctPL.toFixed(1).replace('.', ',')}%
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white border border-[#EDE6DF] font-semibold tabular-nums">
+            <Calendar className="w-3 h-3 text-[#8C6D56]" />
+            Modal: Rp {rpSingkat(totalModal)}
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white border border-[#EDE6DF] font-semibold tabular-nums">
+            <CheckCircle2 className="w-3 h-3 text-[#8C6D56]" />
+            Pasar: {globalIdxPct}% IDX • {globalUsPct}% US
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}

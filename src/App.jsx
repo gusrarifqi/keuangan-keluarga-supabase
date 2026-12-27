@@ -1,0 +1,1265 @@
+import QuickMenu from './components/QuickMenu';
+import AddTxModal from './components/AddTxModal';
+import TxDetailModal from './components/TxDetailModal';
+import LoadingOverlay from './components/LoadingOverlay';
+import CicilanPage from './pages/CicilanPage';
+import BudgetPage from './pages/BudgetPage';
+import ProfilePage from './pages/ProfilePage';
+import SahamPage from './pages/SahamPage';
+import TagihanPage from './pages/TagihanPage';
+import TabunganPage from './pages/TabunganPage';
+import PerhiasanPage from './pages/PerhiasanPage';
+import KategoriChart from './components/KategoriChart';
+import TrashModal from './components/TrashModal';
+import TransaksiPage from './pages/TransaksiPage';
+import KalenderTransaksi from './components/KalenderTransaksi';
+import DompetPage from './pages/DompetPage';
+import KursPage from './pages/KursPage';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+} from 'recharts';
+import {
+  Plus,
+  Camera,
+  PenLine,
+  X,
+  RefreshCw,
+  Trash2,
+  Eye,
+  EyeOff,
+  Bell,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Sparkles,
+  TrendingUp,
+  Check,
+  Loader2,
+} from 'lucide-react';
+import { apiGet, apiPost } from './api';
+
+const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+
+const formatBulanLabel = (ym) => {
+  if (!ym || !ym.includes('-')) return ym || '';
+  const bulan = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+  const [y, m] = ym.split('-').map(Number);
+  return `${bulan[m - 1]} ${y}`;
+};
+
+const isSudahDibaca = (tx, aktor) => {
+  const sb = tx?.statusBaca || {};
+  return aktor === 'Istri'
+    ? Boolean(sb.Istri ?? sb.istri)
+    : Boolean(sb.Suami ?? sb.suami);
+};
+
+export default function App() {
+  const [openAddTx, setOpenAddTx] = useState(false);
+  const [tab, setTab] = useState('dashboard');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [dashboard, setDashboard] = useState(null);
+  const [tagihan, setTagihan] = useState([]);
+  const [budgetList, setBudgetList] = useState([]);
+  const [tabunganList, setTabunganList] = useState([]);
+  const [openPlusMenu, setOpenPlusMenu] = useState(false);
+  const strukInputRef = useRef(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanResult, setScanResult] = useState(null);
+  const [hideSaldo, setHideSaldo] = useState(true);
+  const [openTrash, setOpenTrash] = useState(false);
+  const [selectedTx, setSelectedTx] = useState(null);
+  const [overlay, setOverlay] = useState({
+    open: false,
+    label: 'Memproses...',
+    sublabel: 'Sinkron ke Google Sheets',
+  });
+  const [aktorAktif, setAktorAktif] = useState(
+    () => localStorage.getItem('keuangan_role') || 'Suami',
+  );
+
+  const gantiAktorAktif = (role) => {
+    setAktorAktif(role);
+    localStorage.setItem('keuangan_role', role);
+  };
+
+  const [kursUSD, setKursUSD] = useState(
+    () => Number(localStorage.getItem('keuangan_kurs_usd')) || 18423.9,
+  );
+
+  useEffect(() => {
+    const sheetKurs = Number(
+      dashboard?.kursUSD ?? dashboard?.kurs?.usd ?? dashboard?.saham?.kursUSD,
+    );
+    if (Number.isFinite(sheetKurs) && sheetKurs > 0) {
+      setKursUSD(sheetKurs);
+      localStorage.setItem('keuangan_kurs_usd', String(sheetKurs));
+    }
+  }, [dashboard]);
+
+  const updateKursUSD = (nextKurs) => {
+    const num = Number(nextKurs) || 16000;
+    setKursUSD(num);
+    localStorage.setItem('keuangan_kurs_usd', String(num));
+  };
+
+  const handleRestoreTrash = async (item) => {
+    const res = await apiPost('restoreData', { id: item.id });
+    if (res?.dashboard) {
+      handleRefreshDashboard(res.dashboard);
+    } else if (res) {
+      handleRefreshDashboard(res);
+    }
+    return res;
+  };
+
+  const handleHapusPermanenTrash = async (item) => {
+    const label = item?.label || 'Item';
+    showToast(`Menghapus permanen "${label}"...`, 'loading', 0);
+    try {
+      const res = await apiPost('hapusPermanen', { id: item.id });
+      showToast('Item dihapus permanen dari Riwayat Hapus', 'deleted', 2600);
+      return res;
+    } catch (err) {
+      setToast(null);
+      throw err;
+    }
+  };
+
+  const handleSimpanPerhiasan = async (payload) => {
+    const dash = await apiPost('simpanPerhiasan', payload);
+    handleRefreshDashboard(dash);
+  };
+
+  const handleUpdatePerhiasan = async (payload) => {
+    const dash = await apiPost('updatePerhiasan', payload);
+    handleRefreshDashboard(dash);
+  };
+
+  const handleHapusPerhiasan = async (item) => {
+    const dash = await apiPost('hapusPerhiasan', {
+      id: item.id,
+      oleh: aktorAktif,
+    });
+    handleRefreshDashboard(dash);
+  };
+
+  const handleSimpanDompet = async (payload) => {
+    const dash = await apiPost('simpanDompet', payload);
+    handleRefreshDashboard(dash);
+    return dash;
+  };
+
+  const handleUpdateDompet = async (payload) => {
+    const dash = await apiPost('updateDompet', payload);
+    handleRefreshDashboard(dash);
+    return dash;
+  };
+
+  const handleHapusDompet = async (item) => {
+    const dash = await apiPost('hapusDompet', {
+      kode: item?.kode,
+      oleh: aktorAktif || 'WebApp',
+    });
+    handleRefreshDashboard(dash);
+    return dash;
+  };
+
+  const handleSimpanSaham = async (payload) => {
+    const dash = await apiPost('simpanSaham', payload);
+    handleRefreshDashboard(dash);
+    return dash;
+  };
+
+  const handleUpdateSaham = async (payload) => {
+    const dash = await apiPost('updateSaham', payload);
+    handleRefreshDashboard(dash);
+    return dash;
+  };
+
+  const handleHapusSaham = async (item) => {
+    const pemilik = item?.pemilik || 'Suami';
+    const dash = await apiPost('hapusData', {
+      sumber: item?.sumber || 'Portofolio_Saham',
+      id: item?.id,
+      ticker: item?.ticker,
+      sekuritas: item?.sekuritas,
+      pemilik,
+      oleh: item?.oleh || aktorAktif || 'WebApp',
+    });
+    handleRefreshDashboard(dash);
+    return dash;
+  };
+
+  const handleJualSaham = async (payload) => {
+    const dash = await apiPost('jualSaham', payload);
+    handleRefreshDashboard(dash);
+    return dash;
+  };
+
+  const handleSimpanBudget = async (payload) => {
+    const list = await apiPost('simpanBudget', payload);
+    if (Array.isArray(list)) setBudgetList(list);
+    return list;
+  };
+
+  const handleHapusBudget = async (kategori) => {
+    const list = await apiPost('hapusBudget', { kategori });
+    if (Array.isArray(list)) setBudgetList(list);
+    return list;
+  };
+
+  const handleTambahCicilan = async (payload) => {
+    const dash = await apiPost('simpanCicilan', payload);
+    handleRefreshDashboard(dash);
+  };
+
+  const handleHapusCicilan = async (item) => {
+    const dash = await apiPost('hapusCicilan', { id: item.id });
+    handleRefreshDashboard(dash);
+  };
+
+  const handleBayarCicilan = async (payload) => {
+    const jml = Number(payload.jumlahBulan) || 1;
+    const idempotencyKey =
+      payload.idempotencyKey ||
+      `CC-${payload.cicilanId}-${payload.periode || 'now'}-${jml}-${Date.now()}`;
+
+    const dash = await apiPost('bayarCicilan', {
+      id: payload.cicilanId,
+      dompet: payload.dompet,
+      nominal: payload.nominal,
+      jumlahBulan: jml,
+      periode: payload.periode,
+      aktor: aktorAktif,
+      idempotencyKey,
+    });
+    handleRefreshDashboard(dash);
+  };
+
+  const handleSimpanTabungan = async (payload) => {
+    const updated = await apiPost('simpanTabungan', payload);
+    if (Array.isArray(updated)) setTabunganList(updated);
+    return updated;
+  };
+
+  const handleSetorTabungan = async (payload) => {
+    const res = await apiPost('tambahSetoranTabungan', payload);
+    if (Array.isArray(res?.tabungan)) setTabunganList(res.tabungan);
+    if (res?.dashboard) handleRefreshDashboard(res.dashboard);
+    return res;
+  };
+
+  const handleHapusTabungan = async (item) => {
+    const updated = await apiPost('hapusTabungan', {
+      id: item.id,
+      oleh: aktorAktif,
+    });
+    if (Array.isArray(updated)) setTabunganList(updated);
+    return updated;
+  };
+
+  const handleRefreshDashboard = (nextDash) => {
+    const dash = nextDash?.data ?? nextDash;
+    if (dash && typeof dash === 'object' && !Array.isArray(dash)) {
+      setDashboard(dash);
+    } else {
+      loadAll();
+    }
+  };
+
+  const markTxReadLocally = (txId, aktor) => {
+    const roleLower = aktor.toLowerCase();
+    setDashboard((prev) => {
+      if (!prev?.txList) return prev;
+      return {
+        ...prev,
+        txList: prev.txList.map((item) =>
+          item.id === txId
+            ? {
+                ...item,
+                statusBaca: {
+                  ...(item.statusBaca || {}),
+                  [aktor]: true,
+                  [roleLower]: true,
+                },
+              }
+            : item,
+        ),
+      };
+    });
+  };
+
+  const handleBukaDetailTx = async (tx) => {
+    setSelectedTx(tx);
+    if (!tx?.id || isSudahDibaca(tx, aktorAktif)) return;
+
+    markTxReadLocally(tx.id, aktorAktif);
+
+    try {
+      const dash = await apiPost('tandaiBacaTransaksi', {
+        id: tx.id,
+        aktor: aktorAktif,
+      });
+      handleRefreshDashboard(dash);
+      markTxReadLocally(tx.id, aktorAktif);
+    } catch (_) {
+      // pertahankan status optimis di UI bila jaringan tersendat
+    }
+  };
+
+  const handleBacaSemuaTx = async (ids = []) => {
+    const roleLower = aktorAktif.toLowerCase();
+    const idSet = new Set(ids.map((id) => String(id || '').trim()));
+
+    setDashboard((prev) => {
+      if (!prev?.txList) return prev;
+      return {
+        ...prev,
+        txList: prev.txList.map((item) => {
+          const isTf = String(item.id || '')
+            .toUpperCase()
+            .startsWith('TF-');
+          if (isTf) return item;
+          if (idSet.size > 0 && !idSet.has(String(item.id || '').trim())) {
+            return item;
+          }
+          return {
+            ...item,
+            statusBaca: {
+              ...(item.statusBaca || {}),
+              [aktorAktif]: true,
+              [roleLower]: true,
+            },
+          };
+        }),
+      };
+    });
+
+    try {
+      const dash = await apiPost('tandaiBacaSemuaTransaksi', {
+        aktor: aktorAktif,
+        ids,
+      });
+      handleRefreshDashboard(dash);
+    } catch (err) {
+      alert('Gagal menandai semua dibaca: ' + err.message);
+    }
+  };
+
+  const compressImage = (file) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const MAX = 1024;
+          let { width, height } = img;
+          if (width > MAX || height > MAX) {
+            const ratio = Math.min(MAX / width, MAX / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          canvas.width = width;
+          canvas.height = height;
+          canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+          resolve({
+            base64: dataUrl.split(',')[1],
+            mimeType: 'image/jpeg',
+          });
+        };
+        img.onerror = reject;
+        img.src = ev.target.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
+  const handleStrukSelected = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setScanning(true);
+    try {
+      const { base64, mimeType } = await compressImage(file);
+      const res = await apiPost('scanStruk', {
+        base64Data: base64,
+        mimeType,
+      });
+      setScanResult({
+        tipe: 'KELUAR',
+        nominal: res?.total || res?.nominal || '',
+        ket: res?.toko || res?.ket || 'Belanja Struk',
+        kategori: res?.kategori || '',
+        items: Array.isArray(res?.items) ? res.items : [],
+      });
+      setOpenAddTx(true);
+    } catch (err) {
+      alert('Gagal membaca struk: ' + err.message);
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  async function aktifkanNotifikasi() {
+    if (!('Notification' in window)) {
+      alert('Notification API tidak tersedia di mode ini.');
+      return;
+    }
+
+    const currentPerm = Notification.permission;
+    if (currentPerm === 'granted') {
+      alert('Izin iOS sudah aktif (granted). Cek OneSignal Subscriptions.');
+      return;
+    }
+
+    try {
+      const result = await Notification.requestPermission();
+      alert('Hasil native requestPermission: ' + result);
+    } catch (err) {
+      alert('Error native requestPermission: ' + (err?.message || err));
+    }
+
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push(async (OneSignal) => {
+      try {
+        await OneSignal.Login?.();
+        if (OneSignal?.User?.PushSubscription?.optIn) {
+          await OneSignal.User.PushSubscription.optIn();
+        }
+      } catch (_) {
+        // abaikan error sinkronisasi lanjutan
+      }
+    });
+  }
+
+  const dompetList = dashboard?.dompetList || [];
+
+  const bulanIniKey = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+
+  const pengeluaranBulanIni =
+    Number(dashboard?.pengeluaranPerBulan?.[bulanIniKey]) || 0;
+
+  const pemasukanBulanIni = useMemo(() => {
+    const raw = dashboard?.txList || [];
+    return raw.reduce((acc, t) => {
+      const tgl = String(t.tglIso || t.tgl || '');
+      const isBulanIni = tgl.startsWith(bulanIniKey);
+      if (isBulanIni && t.tipe === 'MASUK') {
+        return acc + (Number(t.nominal) || 0);
+      }
+      return acc;
+    }, 0);
+  }, [dashboard, bulanIniKey]);
+
+  const selisihBulanIni = pemasukanBulanIni - pengeluaranBulanIni;
+
+  const unreadCount = useMemo(() => {
+    const raw = dashboard?.txList || [];
+    return raw.filter((t) => {
+      const isTf = String(t.id || '')
+        .toUpperCase()
+        .startsWith('TF-');
+      return !isTf && !isSudahDibaca(t, aktorAktif);
+    }).length;
+  }, [dashboard, aktorAktif]);
+
+  const [editTx, setEditTx] = useState(null);
+  const [deletingTxId, setDeletingTxId] = useState(null);
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = (message, kind = 'success', duration = 2200) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message, kind });
+    if (duration > 0) {
+      toastTimerRef.current = setTimeout(() => {
+        setToast(null);
+      }, duration);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const handleSimpanTx = async (payload) => {
+    const isEdit = Boolean(editTx && editTx.id);
+    if (isEdit) {
+      await apiPost('updateTransaksi', { ...payload, id: editTx.id });
+    } else {
+      await apiPost('simpanTransaksi', payload);
+    }
+    setEditTx(null);
+    await loadAll({ withOverlay: false });
+    showToast(isEdit ? 'Perubahan transaksi disimpan' : 'Transaksi tersimpan', 'success');
+  };
+
+  const handleHapusTx = async (t) => {
+    const label = t.ket || t.kategori || 'Transaksi';
+    if (
+      !confirm(
+        `Hapus transaksi "${label}" (${rp(t.nominal)})?\n(Bisa dikembalikan nanti di menu Riwayat Hapus)`,
+      )
+    )
+      return false;
+    setDeletingTxId(t.id);
+    showToast(`Menghapus "${label}"...`, 'loading', 0);
+    try {
+      const dash = await apiPost('hapusData', {
+        sumber: 'Transaksi',
+        id: t.id,
+        oleh: aktorAktif || 'WebApp',
+      });
+      handleRefreshDashboard(dash);
+      showToast('Transaksi dipindah ke Riwayat Hapus', 'deleted', 2400);
+      return true;
+    } catch (err) {
+      setToast(null);
+      alert('Gagal menghapus transaksi: ' + err.message);
+      return false;
+    } finally {
+      setDeletingTxId(null);
+    }
+  };
+
+  async function loadAll({ withOverlay = true, isInitial = false } = {}) {
+    setLoading(true);
+    setError('');
+    if (withOverlay) {
+      setOverlay({
+        open: true,
+        label: isInitial
+          ? 'Menyiapkan data keluarga...'
+          : 'Menyinkronkan data...',
+        sublabel: 'Mengambil saldo dompet, cicilan, budget & tabungan',
+      });
+    }
+    try {
+      const [dashRes, tgRes, budgetRes, tabunganRes] = await Promise.allSettled(
+        [
+          apiGet('dashboard'),
+          apiGet('tagihan'),
+          apiGet('budget'),
+          apiGet('tabungan'),
+        ],
+      );
+
+      if (dashRes.status === 'fulfilled') {
+        setDashboard(dashRes.value);
+      } else {
+        throw dashRes.reason;
+      }
+
+      setTagihan(
+        tgRes.status === 'fulfilled' && Array.isArray(tgRes.value)
+          ? tgRes.value
+          : [],
+      );
+      if (budgetRes.status === 'fulfilled' && Array.isArray(budgetRes.value)) {
+        setBudgetList(budgetRes.value);
+      }
+      if (
+        tabunganRes.status === 'fulfilled' &&
+        Array.isArray(tabunganRes.value)
+      ) {
+        setTabunganList(tabunganRes.value);
+      }
+    } catch (err) {
+      setError(err?.message || 'Gagal memuat data dari Google Sheets');
+    } finally {
+      setLoading(false);
+      if (withOverlay) {
+        setOverlay((prev) => ({ ...prev, open: false }));
+      }
+    }
+  }
+
+  useEffect(() => {
+    loadAll({ withOverlay: true, isInitial: true });
+  }, []);
+
+  const chartData = useMemo(() => {
+    const map = dashboard?.pengeluaranPerBulan || {};
+    const keys = Object.keys(map).sort();
+    return keys.map((k) => ({
+      key: k,
+      bulan: formatBulanLabel(k),
+      total: Number(map[k]) || 0,
+    }));
+  }, [dashboard]);
+
+  const maxPengeluaran = useMemo(() => {
+    if (!chartData.length) return 0;
+    return Math.max(...chartData.map((d) => d.total));
+  }, [chartData]);
+
+  return (
+    <div className="min-h-screen bg-[#FAF8F5] text-[#3D3129] pb-28 max-w-md mx-auto relative">
+      {/* HEADER */}
+      <header className="sticky top-0 z-20 bg-[#FAF8F5]/85 backdrop-blur-md border-b border-[#EDE6DF]/80 px-4 py-3 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h1 className="text-[17px] font-extrabold tracking-tight text-[#2E241E] truncate">
+              Keuangan Keluarga
+            </h1>
+          </div>
+          <div className="flex items-center gap-1.5 mt-0.5">
+            <button
+              type="button"
+              onClick={() =>
+                gantiAktorAktif(aktorAktif === 'Suami' ? 'Istri' : 'Suami')
+              }
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EFE7DF] text-[#735844] text-[10px] font-semibold active:scale-95 transition border border-[#E5DAD0]"
+              title="Ganti peran perangkat ini"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#4F7A5E]" />
+              HP: {aktorAktif}
+            </button>
+            <span className="text-[10px] text-[#9A8E85] font-medium">
+              {formatBulanLabel(bulanIniKey)}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={aktifkanNotifikasi}
+            className="w-9 h-9 rounded-full bg-white border border-[#EDE6DF] shadow-xs flex items-center justify-center active:scale-95 transition hover:bg-[#F7F2EC]"
+            title="Aktifkan Notifikasi"
+          >
+            <Bell className="w-4 h-4 text-[#735844]" />
+          </button>
+          <button
+            onClick={() => setOpenTrash(true)}
+            className="w-9 h-9 rounded-full bg-white border border-[#EDE6DF] shadow-xs flex items-center justify-center active:scale-95 transition hover:bg-[#FDF2F0]"
+            title="Riwayat Hapus (Trash)"
+          >
+            <Trash2 className="w-4 h-4 text-[#B85C4F]" />
+          </button>
+          <button
+            onClick={() => loadAll({ withOverlay: true, isInitial: false })}
+            disabled={loading || overlay.open}
+            className="w-9 h-9 rounded-full bg-white border border-[#EDE6DF] shadow-xs flex items-center justify-center active:scale-95 transition hover:bg-[#F7F2EC] disabled:opacity-50"
+            title="Muat ulang"
+          >
+            <RefreshCw
+              className={`w-4 h-4 text-[#735844] ${loading ? 'animate-spin' : ''}`}
+            />
+          </button>
+        </div>
+      </header>
+
+      <main className="p-4 space-y-4">
+        {error && (
+          <div className="p-3 rounded-2xl bg-[#B85C4F]/10 border border-[#B85C4F]/30 text-xs text-[#B85C4F] font-medium">
+            {error}
+          </div>
+        )}
+
+        <div key={tab} className="tab-fade-in space-y-4">
+          {/* TAB 1: DASHBOARD */}
+          {tab === 'dashboard' && (
+            <div className="space-y-4">
+              {/* HERO CARD SALDO — GRADIENT ESPRESSO PREMIUM */}
+              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#4B392C] via-[#6E5340] to-[#8C6D56] p-5 text-white shadow-lg shadow-[#6E5340]/20">
+                {/* Dekorasi cahaya halus */}
+                <div className="pointer-events-none absolute -top-10 -right-10 w-36 h-36 rounded-full bg-white/10 blur-2xl" />
+                <div className="pointer-events-none absolute -bottom-12 -left-8 w-32 h-32 rounded-full bg-[#F5DFC6]/10 blur-2xl" />
+
+                <div className="relative z-10">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-white/80">
+                      <Sparkles className="w-3.5 h-3.5 text-[#F5DFC6]" />
+                      Total Saldo Dompet
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setHideSaldo((prev) => !prev)}
+                      className="p-1.5 rounded-xl bg-white/15 backdrop-blur-sm border border-white/20 text-white active:scale-90 transition hover:bg-white/25"
+                      title={
+                        hideSaldo ? 'Tampilkan saldo' : 'Sembunyikan saldo'
+                      }
+                    >
+                      {hideSaldo ? (
+                        <Eye className="w-4 h-4" />
+                      ) : (
+                        <EyeOff className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="text-[28px] font-extrabold tracking-tight mt-1.5 leading-tight">
+                    {hideSaldo
+                      ? 'Rp •••••••'
+                      : rp(dashboard?.totalSaldoBank ?? 0)}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 mt-1.5">
+                    <div className="text-[11px] text-white/75">
+                      Total Kekayaan:{' '}
+                      <span className="font-semibold text-white">
+                        {hideSaldo
+                          ? 'Rp •••••••'
+                          : rp(dashboard?.totalKekayaan ?? 0)}
+                      </span>
+                    </div>
+                    <span
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full backdrop-blur-sm ${
+                        selisihBulanIni >= 0
+                          ? 'bg-emerald-400/20 text-emerald-100 border border-emerald-300/20'
+                          : 'bg-rose-400/20 text-rose-100 border border-rose-300/20'
+                      }`}
+                    >
+                      {hideSaldo
+                        ? '•••'
+                        : `${selisihBulanIni >= 0 ? '+' : ''}${rp(selisihBulanIni)}`}
+                    </span>
+                  </div>
+
+                  {/* SUB-CARD PEMASUKAN & PENGELUARAN */}
+                  <div className="grid grid-cols-2 gap-2.5 mt-4">
+                    <div className="rounded-2xl bg-white/12 backdrop-blur-sm border border-white/15 p-3">
+                      <div className="flex items-center gap-1.5 text-[10px] text-white/75 font-medium">
+                        <span className="w-5 h-5 rounded-full bg-emerald-400/20 flex items-center justify-center">
+                          <ArrowDownLeft className="w-3 h-3 text-emerald-200" />
+                        </span>
+                        Pemasukan
+                      </div>
+                      <div className="text-sm font-bold text-white mt-1.5 truncate">
+                        {hideSaldo ? 'Rp •••••' : rp(pemasukanBulanIni)}
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl bg-white/12 backdrop-blur-sm border border-white/15 p-3">
+                      <div className="flex items-center gap-1.5 text-[10px] text-white/75 font-medium">
+                        <span className="w-5 h-5 rounded-full bg-rose-400/20 flex items-center justify-center">
+                          <ArrowUpRight className="w-3 h-3 text-rose-200" />
+                        </span>
+                        Pengeluaran
+                      </div>
+                      <div className="text-sm font-bold text-white mt-1.5 truncate">
+                        {hideSaldo ? 'Rp •••••' : rp(pengeluaranBulanIni)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* QUICK MENU (SAHAM, EMAS, CICILAN, BUDGET, TABUNGAN, TAGIHAN) */}
+              <div className="bg-white/70 border border-[#EDE6DF] rounded-3xl p-3 shadow-xs">
+                <QuickMenu onSelect={(menuId) => setTab(menuId)} />
+              </div>
+
+              {/* SMOOTH AREA CHART */}
+              <div className="bg-white border border-[#EDE6DF] rounded-3xl p-4 shadow-xs">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-[#F3ECE5] flex items-center justify-center shrink-0">
+                      <TrendingUp className="w-4 h-4 text-[#8C6D56]" />
+                    </div>
+                    <div>
+                      <h2 className="text-sm font-bold text-[#2E241E]">
+                        Tren Pengeluaran
+                      </h2>
+                      <p className="text-[11px] text-[#8A7E75]">
+                        Puncak:{' '}
+                        <span className="font-semibold text-[#B85C4F]">
+                          {rp(maxPengeluaran)}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-semibold bg-[#F3ECE5] text-[#735844] px-2.5 py-1 rounded-full shrink-0">
+                    ● Bulanan
+                  </span>
+                </div>
+
+                {chartData.length === 0 ? (
+                  <div className="text-center text-xs text-[#8A7E75] py-10 bg-[#FAF8F5] rounded-2xl border border-dashed border-[#E5DAD0]">
+                    Belum ada data pengeluaran.
+                  </div>
+                ) : (
+                  <div className="h-48 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart
+                        data={chartData}
+                        margin={{ top: 10, right: 8, left: -18, bottom: 0 }}
+                      >
+                        <defs>
+                          <linearGradient
+                            id="nudeGrad"
+                            x1="0"
+                            y1="0"
+                            x2="0"
+                            y2="1"
+                          >
+                            <stop
+                              offset="5%"
+                              stopColor="#8C6D56"
+                              stopOpacity={0.35}
+                            />
+                            <stop
+                              offset="95%"
+                              stopColor="#8C6D56"
+                              stopOpacity={0.02}
+                            />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid
+                          strokeDasharray="4 4"
+                          stroke="#EFE9E2"
+                          vertical={false}
+                        />
+                        <XAxis
+                          dataKey="bulan"
+                          tick={{ fontSize: 10, fill: '#8A7E75' }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          tickFormatter={(v) =>
+                            `${(v / 1000000).toFixed(1).replace(/\.0$/, '')}jt`
+                          }
+                          tick={{ fontSize: 10, fill: '#8A7E75' }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <Tooltip
+                          formatter={(val) => [rp(val), 'Pengeluaran']}
+                          contentStyle={{
+                            borderRadius: '14px',
+                            border: '1px solid #EDE6DF',
+                            boxShadow: '0 8px 20px rgba(61,49,41,0.08)',
+                            fontSize: '12px',
+                            backgroundColor: '#fff',
+                          }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="total"
+                          stroke="#735844"
+                          strokeWidth={2.5}
+                          fill="url(#nudeGrad)"
+                          dot={(props) => {
+                            const { cx, cy, payload } = props;
+                            const isPeak =
+                              payload.total === maxPengeluaran &&
+                              chartData.length > 1;
+                            return (
+                              <circle
+                                key={payload.key}
+                                cx={cx}
+                                cy={cy}
+                                r={isPeak ? 5.5 : 3.5}
+                                fill={isPeak ? '#B85C4F' : '#8C6D56'}
+                                stroke="#fff"
+                                strokeWidth={2}
+                              />
+                            );
+                          }}
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+
+              <KategoriChart
+                txList={dashboard?.txList || []}
+                initialBulan={bulanIniKey}
+                hideSaldo={hideSaldo}
+              />
+              <KalenderTransaksi
+                txList={dashboard?.txList || []}
+                aktorAktif={aktorAktif}
+                onSelectTx={handleBukaDetailTx}
+              />
+            </div>
+          )}
+
+          {/* TAB 2: TAGIHAN & RUTIN */}
+          {tab === 'tagihan' && (
+            <TagihanPage
+              tagihan={tagihan}
+              setTagihan={setTagihan}
+              dompetList={dompetList}
+              onBack={() => setTab('dashboard')}
+              onRefreshDashboard={handleRefreshDashboard}
+            />
+          )}
+
+          {/* TAB 3: TRANSAKSI + FILTER AKTOR */}
+          {tab === 'riwayat' && (
+            <TransaksiPage
+              txList={dashboard?.txList || []}
+              dompetList={dompetList}
+              aktorAktif={aktorAktif}
+              deletingTxId={deletingTxId}
+              onSelectTx={handleBukaDetailTx}
+              onMarkAllRead={handleBacaSemuaTx}
+              onEdit={(t) => {
+                setEditTx(t);
+                setScanResult(null);
+                setOpenAddTx(true);
+              }}
+              onDelete={handleHapusTx}
+            />
+          )}
+
+          {/* TAB 4: DOMPET */}
+          {tab === 'dompet' && (
+            <DompetPage
+              dompetList={dompetList}
+              totalSaldoBank={dashboard?.totalSaldoBank || 0}
+              hideSaldo={hideSaldo}
+              onToggleHideSaldo={() => setHideSaldo((prev) => !prev)}
+              onBack={() => setTab('dashboard')}
+              onRefreshDashboard={handleRefreshDashboard}
+              onSave={handleSimpanDompet}
+              onUpdate={handleUpdateDompet}
+              onDelete={handleHapusDompet}
+            />
+          )}
+
+          {tab === 'cicilan' && (
+            <CicilanPage
+              cicilan={dashboard?.cicilan}
+              dompetList={dompetList}
+              aktorAktif={aktorAktif}
+              onPay={handleBayarCicilan}
+              onAdd={handleTambahCicilan}
+              onDelete={handleHapusCicilan}
+              onBack={() => setTab('dashboard')}
+            />
+          )}
+
+          {tab === 'kurs' && (
+            <KursPage
+              kursUSD={kursUSD}
+              onApplyKursUSD={updateKursUSD}
+              onBack={() => setTab('dashboard')}
+            />
+          )}
+
+          {tab === 'budget' && (
+            <BudgetPage
+              txList={dashboard?.txList || []}
+              bulanKey={bulanIniKey}
+              budgetList={budgetList}
+              onChangeBudgetList={setBudgetList}
+              onSaveBudget={handleSimpanBudget}
+              onDeleteBudget={handleHapusBudget}
+              onBack={() => setTab('dashboard')}
+            />
+          )}
+
+          {tab === 'profile' && (
+            <ProfilePage dashboard={dashboard} onRefresh={loadAll} />
+          )}
+
+          {tab === 'tabungan' && (
+            <TabunganPage
+              dompetList={dompetList}
+              tabunganList={tabunganList}
+              onChangeTabunganList={setTabunganList}
+              onBack={() => setTab('dashboard')}
+              onRefreshDashboard={handleRefreshDashboard}
+              onSaveGoal={handleSimpanTabungan}
+              onSetorGoal={handleSetorTabungan}
+              onDeleteGoal={handleHapusTabungan}
+            />
+          )}
+
+          {tab === 'saham' && (
+            <SahamPage
+              saham={dashboard?.saham}
+              riwayatSahamMingguan={dashboard?.riwayatSahamMingguan || []}
+              logTransaksiSaham={dashboard?.logTransaksiSaham || []}
+              kursUSD={kursUSD}
+              onBack={() => setTab('dashboard')}
+              onRefreshDashboard={handleRefreshDashboard}
+              onSave={handleSimpanSaham}
+              onSell={handleJualSaham}
+              onUpdate={handleUpdateSaham}
+              onDelete={handleHapusSaham}
+            />
+          )}
+
+          {tab === 'perhiasan' && (
+            <PerhiasanPage
+              perhiasan={dashboard?.perhiasan}
+              onBack={() => setTab('dashboard')}
+              onRefreshDashboard={handleRefreshDashboard}
+              onSave={handleSimpanPerhiasan}
+              onUpdate={handleUpdatePerhiasan}
+              onDelete={handleHapusPerhiasan}
+            />
+          )}
+        </div>
+      </main>
+
+      {/* BOTTOM NAVIGATION (5 MENU) */}
+      <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white/90 backdrop-blur-lg border-t border-[#EDE6DF] rounded-t-3xl px-3 py-2 flex items-center justify-around z-30 shadow-[0_-4px_20px_rgba(61,49,41,0.05)]">
+        {/* 1. Beranda */}
+        <button
+          onClick={() => setTab('dashboard')}
+          className={`flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition active:scale-95 ${
+            tab === 'dashboard' ? 'text-[#6E5340]' : 'text-[#9A8E85]'
+          }`}
+        >
+          <img
+            src="/icons/beranda.png"
+            alt="Beranda"
+            className={`w-7 h-7 object-contain transition-all duration-200 ${
+              tab === 'dashboard'
+                ? 'scale-110 opacity-100 drop-shadow-xs'
+                : 'opacity-70 grayscale-[15%]'
+            }`}
+          />
+          <span className="text-[10px] font-semibold">Beranda</span>
+        </button>
+
+        {/* 2. Dompet */}
+        <button
+          onClick={() => setTab('dompet')}
+          className={`flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition active:scale-95 ${
+            tab === 'dompet' ? 'text-[#6E5340]' : 'text-[#9A8E85]'
+          }`}
+        >
+          <img
+            src="/icons/dompet.png"
+            alt="Dompet"
+            className={`w-7 h-7 object-contain transition-all duration-200 ${
+              tab === 'dompet'
+                ? 'scale-110 opacity-100 drop-shadow-xs'
+                : 'opacity-70 grayscale-[15%]'
+            }`}
+          />
+          <span className="text-[10px] font-semibold">Dompet</span>
+        </button>
+
+        {/* 3. Tombol Tengah: + */}
+        <div className="flex-1 flex justify-center">
+          <input
+            ref={strukInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={handleStrukSelected}
+          />
+          <button
+            onClick={() => setOpenPlusMenu(true)}
+            disabled={scanning}
+            className="-mt-8 w-14 h-14 rounded-full bg-gradient-to-br from-[#6E5340] to-[#8C6D56] text-white shadow-lg shadow-[#6E5340]/30 border-4 border-[#FAF8F5] flex items-center justify-center active:scale-90 transition disabled:opacity-70"
+            title="Tambah Transaksi"
+          >
+            {scanning ? (
+              <RefreshCw className="w-6 h-6 animate-spin" />
+            ) : (
+              <Plus
+                className={`w-6 h-6 transition-transform duration-200 ${openPlusMenu ? 'rotate-45' : ''}`}
+              />
+            )}
+          </button>
+        </div>
+
+        {/* 4. Transaksi */}
+        <button
+          onClick={() => setTab('riwayat')}
+          className={`relative flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition active:scale-95 ${
+            tab === 'riwayat' ? 'text-[#6E5340]' : 'text-[#9A8E85]'
+          }`}
+        >
+          <img
+            src="/icons/transaksi.png"
+            alt="Transaksi"
+            className={`w-7 h-7 object-contain transition-all duration-200 ${
+              tab === 'riwayat'
+                ? 'scale-110 opacity-100 drop-shadow-xs'
+                : 'opacity-70 grayscale-[15%]'
+            }`}
+          />
+          {unreadCount > 0 && (
+            <span className="absolute top-0 right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#D97706] text-white text-[9px] font-bold flex items-center justify-center shadow-xs">
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </span>
+          )}
+          <span className="text-[10px] font-semibold">Transaksi</span>
+        </button>
+
+        {/* 5. Profil */}
+        <button
+          onClick={() => setTab('profile')}
+          className={`flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition active:scale-95 ${
+            tab === 'profile' ? 'text-[#6E5340]' : 'text-[#9A8E85]'
+          }`}
+        >
+          <img
+            src="/icons/profil.png"
+            alt="Profil"
+            className={`w-7 h-7 object-contain transition-all duration-200 ${
+              tab === 'profile'
+                ? 'scale-110 opacity-100 drop-shadow-xs'
+                : 'opacity-70 grayscale-[15%]'
+            }`}
+          />
+          <span className="text-[10px] font-semibold">Profil</span>
+        </button>
+      </nav>
+
+      {/* MENU PILIHAN TOMBOL + */}
+      {openPlusMenu && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-end justify-center"
+          onClick={(e) =>
+            e.target === e.currentTarget && setOpenPlusMenu(false)
+          }
+        >
+          <div className="w-full max-w-md bg-white rounded-t-3xl p-5 space-y-3 border-t border-[#EDE6DF] shadow-2xl">
+            <div className="flex items-center justify-between mb-1">
+              <h3 className="text-base font-bold text-[#2E241E]">
+                Tambah Transaksi
+              </h3>
+              <button
+                type="button"
+                onClick={() => setOpenPlusMenu(false)}
+                className="p-1.5 rounded-xl bg-[#FAF8F5] border border-[#EDE6DF]"
+              >
+                <X className="w-4 h-4 text-[#735844]" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpenPlusMenu(false);
+                setScanResult(null);
+                setEditTx(null);
+                setOpenAddTx(true);
+              }}
+              className="w-full flex items-center gap-3.5 p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#EDE6DF] active:scale-[0.98] transition text-left hover:bg-[#F3ECE5]/60"
+            >
+              <div className="w-11 h-11 rounded-2xl bg-[#F3ECE5] flex items-center justify-center shrink-0">
+                <PenLine className="w-5 h-5 text-[#735844]" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-[#2E241E]">
+                  Isi Manual
+                </div>
+                <div className="text-[11px] text-[#8A7E75]">
+                  Ketik pemasukan atau pengeluaran sendiri
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpenPlusMenu(false);
+                strukInputRef.current?.click();
+              }}
+              className="w-full flex items-center gap-3.5 p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#EDE6DF] active:scale-[0.98] transition text-left hover:bg-[#F3ECE5]/60"
+            >
+              <div className="w-11 h-11 rounded-2xl bg-[#F3ECE5] flex items-center justify-center shrink-0">
+                <Camera className="w-5 h-5 text-[#735844]" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-[#2E241E]">
+                  Scan Struk
+                </div>
+                <div className="text-[11px] text-[#8A7E75]">
+                  Foto struk belanja agar terisi otomatis
+                </div>
+              </div>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <AddTxModal
+        open={openAddTx}
+        onClose={() => {
+          setOpenAddTx(false);
+          setScanResult(null);
+          setEditTx(null);
+        }}
+        dompetList={dompetList}
+        initialData={editTx || scanResult}
+        onSubmit={handleSimpanTx}
+      />
+
+      <TxDetailModal
+        tx={selectedTx}
+        deletingTxId={deletingTxId}
+        onClose={() => setSelectedTx(null)}
+        onEdit={(t) => {
+          setEditTx(t);
+          setScanResult(null);
+          setOpenAddTx(true);
+        }}
+        onDelete={handleHapusTx}
+      />
+
+      <TrashModal
+        open={openTrash}
+        onClose={() => setOpenTrash(false)}
+        onRefreshDashboard={handleRefreshDashboard}
+        onRestore={handleRestoreTrash}
+        onDeletePermanent={handleHapusPermanenTrash}
+      />
+
+      {toast && (
+        <div
+          key={toast.message}
+          className="fixed top-[70px] left-1/2 -translate-x-1/2 z-[60] pointer-events-none max-w-[calc(100vw-2rem)] px-3.5 py-2 rounded-full shadow-lg border flex items-center gap-2 text-xs font-semibold whitespace-nowrap tab-fade-in bg-white/95 backdrop-blur-md border-[#EDE6DF] text-[#3D3129]"
+        >
+          {toast.kind === 'loading' ? (
+            <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-[#8C6D56]" />
+          ) : toast.kind === 'deleted' ? (
+            <span className="w-4 h-4 shrink-0 rounded-full bg-[#B85C4F]/15 text-[#B85C4F] flex items-center justify-center">
+              <Trash2 className="w-2.5 h-2.5" />
+            </span>
+          ) : (
+            <span className="w-4 h-4 shrink-0 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
+              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+            </span>
+          )}
+          <span className="truncate">{toast.message}</span>
+        </div>
+      )}
+
+      <LoadingOverlay
+        open={overlay.open}
+        label={overlay.label}
+        sublabel={overlay.sublabel}
+      />
+    </div>
+  );
+}
