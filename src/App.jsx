@@ -17,7 +17,7 @@ import DompetPage from './pages/DompetPage';
 import KursPage from './pages/KursPage';
 import LoginModal from './components/LoginModal';
 import { supabase, isSupabaseEnabled } from './supabaseClient';
-import { clearSupabaseFamilyCache } from './api';
+import { clearSupabaseFamilyCache, updateUserProfile } from './api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AreaChart,
@@ -749,7 +749,70 @@ export default function App() {
     return Math.max(...chartData.map((d) => d.total));
   }, [chartData]);
 
+  const userProfile = useMemo(() => {
+    const meta = session?.user?.user_metadata || {};
+    const emailPrefix = String(session?.user?.email || '').split('@')[0] || '';
+    const displayName =
+      String(meta.display_name || meta.full_name || meta.name || emailPrefix || 'User').trim();
+    const accountType =
+      meta.account_type === 'pribadi' ? 'pribadi' : 'keluarga';
+    const rawFamilyName = String(
+      meta.family_name || dashboard?.familyName || displayName,
+    ).trim();
+    const formattedFamilyName = rawFamilyName.toLowerCase().startsWith('keluarga')
+      ? rawFamilyName
+      : `Keluarga ${rawFamilyName}`;
+    const greetingLabel =
+      accountType === 'pribadi'
+        ? `Hi, ${displayName}`
+        : `Hi, ${formattedFamilyName}`;
+    const actorOptions =
+      accountType === 'pribadi'
+        ? [displayName]
+        : ['Suami', 'Istri', 'Anak', 'Berdua'];
+
+    return {
+      displayName,
+      accountType,
+      familyName: rawFamilyName,
+      formattedFamilyName,
+      greetingLabel,
+      actorOptions,
+    };
+  }, [session, dashboard?.familyName]);
+
+  const handleUpdateProfile = async ({ displayName, accountType, familyName }) => {
+    const res = await updateUserProfile({ displayName, accountType, familyName });
+    if (res?.user) {
+      setSession((prev) => (prev ? { ...prev, user: res.user } : prev));
+    }
+    setDashboard((prev) =>
+      prev ? { ...prev, familyName: res.familyName } : prev,
+    );
+    showToast('Data user diperbarui', 'success', 2000);
+  };
+
   const needsLogin = isSupabaseEnabled && authChecked && !session;
+
+  if (isSupabaseEnabled && !authChecked) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F5] flex flex-col items-center justify-center gap-3 text-[#735844]">
+        <Loader2 className="w-6 h-6 animate-spin" />
+        <p className="text-xs font-medium">Memeriksa sesi login...</p>
+      </div>
+    );
+  }
+
+  if (needsLogin) {
+    return (
+      <LoginModal
+        onSuccess={(nextSession) => {
+          setSession(nextSession);
+          setError('');
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#3D3129] pb-28 max-w-md mx-auto relative">
@@ -762,17 +825,13 @@ export default function App() {
             </h1>
           </div>
           <div className="flex items-center gap-1.5 mt-0.5">
-            <button
-              type="button"
-              onClick={() =>
-                gantiAktorAktif(aktorAktif === 'Suami' ? 'Istri' : 'Suami')
-              }
-              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EFE7DF] text-[#735844] text-[10px] font-semibold active:scale-95 transition border border-[#E5DAD0]"
-              title="Ganti peran perangkat ini"
+            <span
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EFE7DF] text-[#735844] text-[10px] font-semibold border border-[#E5DAD0] max-w-[180px] truncate"
+              title={userProfile.greetingLabel}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#4F7A5E]" />
-              HP: {aktorAktif}
-            </button>
+              <span className="w-1.5 h-1.5 rounded-full bg-[#4F7A5E] shrink-0" />
+              <span className="truncate">{userProfile.greetingLabel}</span>
+            </span>
             <span className="text-[10px] text-[#9A8E85] font-medium">
               {formatBulanLabel(bulanIniKey)}
             </span>
@@ -1056,6 +1115,7 @@ export default function App() {
               txList={dashboard?.txList || []}
               dompetList={dompetList}
               aktorAktif={aktorAktif}
+              actorOptions={userProfile.actorOptions}
               deletingTxId={deletingTxId}
               onSelectTx={handleBukaDetailTx}
               onMarkAllRead={handleBacaSemuaTx}
@@ -1119,6 +1179,8 @@ export default function App() {
               dashboard={dashboard}
               onRefresh={loadAll}
               session={session}
+              userProfile={userProfile}
+              onUpdateProfile={handleUpdateProfile}
               onLogout={handleLogout}
             />
           )}
@@ -1351,6 +1413,7 @@ export default function App() {
           setEditTx(null);
         }}
         dompetList={dompetList}
+        actorOptions={userProfile.actorOptions}
         initialData={editTx || scanResult}
         onSubmit={handleSimpanTx}
       />
@@ -1374,15 +1437,6 @@ export default function App() {
         onRestore={handleRestoreTrash}
         onDeletePermanent={handleHapusPermanenTrash}
       />
-
-      {needsLogin && (
-        <LoginModal
-          onSuccess={(nextSession) => {
-            setSession(nextSession);
-            setError('');
-          }}
-        />
-      )}
 
       {toast && (
         <div
