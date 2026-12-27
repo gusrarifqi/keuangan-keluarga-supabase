@@ -7,13 +7,53 @@ const GAS_URL =
   '';
 
 let cachedFamilyId = null;
+let cachedFamilyName = null;
 let cachedUserId = null;
 let inFlightFamilyPromise = null;
 
 export function clearSupabaseFamilyCache() {
   cachedFamilyId = null;
+  cachedFamilyName = null;
   cachedUserId = null;
   inFlightFamilyPromise = null;
+}
+
+export async function updateUserProfile({ displayName, accountType, familyName }) {
+  if (!supabase) throw new Error('Supabase client belum terkonfigurasi.');
+
+  const cleanName = String(displayName || '').trim();
+  const cleanType = accountType === 'pribadi' ? 'pribadi' : 'keluarga';
+  const cleanFamily =
+    cleanType === 'keluarga'
+      ? String(familyName || cleanName).trim()
+      : cleanName;
+
+  const { data: userRes, error: authErr } = await supabase.auth.updateUser({
+    data: {
+      display_name: cleanName,
+      full_name: cleanName,
+      account_type: cleanType,
+      family_name: cleanFamily,
+    },
+  });
+  if (authErr) throw authErr;
+
+  const dbFamilyName =
+    cleanType === 'keluarga'
+      ? cleanFamily.toLowerCase().startsWith('keluarga')
+        ? cleanFamily
+        : `Keluarga ${cleanFamily}`
+      : cleanName;
+
+  const familyId = await getFamilyId();
+  const { error: famErr } = await supabase
+    .from('families')
+    .update({ name: dbFamilyName })
+    .eq('id', familyId);
+  if (famErr) throw famErr;
+
+  cachedFamilyName = dbFamilyName;
+  return { user: userRes?.user || null, familyName: dbFamilyName };
 }
 
 async function getFamilyId() {
@@ -40,7 +80,7 @@ async function getFamilyId() {
     try {
       const { data, error: famErr } = await supabase
         .from('families')
-        .select('id')
+        .select('id, name')
         .eq('owner_user_id', user.id)
         .order('created_at', { ascending: true })
         .limit(1)
@@ -52,6 +92,7 @@ async function getFamilyId() {
 
       cachedUserId = user.id;
       cachedFamilyId = data.id;
+      cachedFamilyName = data.name || 'Keluarga';
       return data.id;
     } finally {
       inFlightFamilyPromise = null;
@@ -393,6 +434,7 @@ async function fetchDashboardSupabase(familyId) {
   const pengeluaranPerBulan = buildPengeluaranPerBulan(txList);
 
   return {
+    familyName: cachedFamilyName || 'Keluarga',
     totalSaldoBank,
     totalKekayaan: totalSaldoBank + nilaiPerhiasan + totalNilaiSaham,
     dompetList,

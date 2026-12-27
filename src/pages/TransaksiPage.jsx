@@ -113,6 +113,7 @@ export default function TransaksiPage({
   txList = [],
   dompetList = [],
   aktorAktif = 'Suami',
+  actorOptions = ['Suami', 'Istri', 'Anak', 'Berdua'],
   deletingTxId = null,
   onSelectTx,
   onMarkAllRead,
@@ -346,9 +347,11 @@ export default function TransaksiPage({
                 className={controlClass}
               >
                 <option value="">Semua Aktor</option>
-                <option value="Suami">Suami</option>
-                <option value="Istri">Istri</option>
-                <option value="Berdua">Berdua</option>
+                {actorOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
               </select>
 
               <select

@@ -23,6 +23,7 @@ export default function AddTxModal({
   open,
   onClose,
   dompetList = [],
+  actorOptions = ['Suami', 'Istri', 'Anak', 'Berdua'],
   initialData = null,
   onSubmit,
 }) {
@@ -87,11 +88,11 @@ export default function AddTxModal({
       setDompet(defaultAsal);
       setDompetTujuan(defaultTujuan);
       setBiayaAdmin('');
-      setAktor('Suami');
+      setAktor(actorOptions[0] || 'Suami');
       setKategoriManual('Otomatis');
       setItems([]);
     }
-  }, [open, initialData, dompetList]);
+  }, [open, initialData, dompetList, actorOptions]);
 
   if (!open) return null;
 
@@ -258,9 +259,11 @@ export default function AddTxModal({
               value={aktor}
               onChange={(e) => setAktor(e.target.value)}
             >
-              <option value="Suami">Suami</option>
-              <option value="Istri">Istri</option>
-              <option value="Berdua">Berdua</option>
+              {actorOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
             </select>
           </div>
 
