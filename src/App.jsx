@@ -670,9 +670,15 @@ export default function App() {
   const pemasukanBulanIni = useMemo(() => {
     const raw = dashboard?.txList || [];
     return raw.reduce((acc, t) => {
+      const idUpper = String(t.id || '').toUpperCase();
+      const ketLower = String(t.ket || '').toLowerCase();
+      const isTf =
+        idUpper.startsWith('TF-') ||
+        ketLower.startsWith('transfer ke ') ||
+        ketLower.startsWith('transfer dari ');
       const tgl = String(t.tglIso || t.tgl || '');
       const isBulanIni = tgl.startsWith(bulanIniKey);
-      if (isBulanIni && t.tipe === 'MASUK') {
+      if (!isTf && isBulanIni && t.tipe === 'MASUK') {
         return acc + (Number(t.nominal) || 0);
       }
       return acc;

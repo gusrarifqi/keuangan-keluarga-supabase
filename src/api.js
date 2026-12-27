@@ -743,15 +743,25 @@ export async function apiPost(action, payload = {}) {
   }
 
   if (action === 'updateTransaksi') {
+    const { data: oldTx } = await supabase
+      .from('transaksi')
+      .select('tipe, nominal, dompet, deleted_at')
+      .eq('family_id', familyId)
+      .eq('id', payload.id)
+      .maybeSingle();
+
     const dompetBaru = String(payload.dompet || '').trim().toLowerCase() || null;
+    const tipeBaru = String(payload.tipe || 'KELUAR').toUpperCase();
+    const nominalBaru = Number(payload.nominal) || 0;
+
     const { error } = await supabase
       .from('transaksi')
       .update({
         tanggal: payload.tglIso || payload.tgl || getCurrentDateTimeStr(),
         oleh: payload.aktor || 'Suami',
         device_role: payload.oleh || payload.aktor || 'Suami',
-        tipe: payload.tipe,
-        nominal: Number(payload.nominal) || 0,
+        tipe: tipeBaru,
+        nominal: nominalBaru,
         keterangan: payload.ket || '',
         dompet: dompetBaru,
         kategori: payload.kategoriManual || payload.kategori || '',
@@ -760,6 +770,30 @@ export async function apiPost(action, payload = {}) {
       .eq('family_id', familyId)
       .eq('id', payload.id);
     if (error) throw error;
+
+    // Sinkronkan saldo dompet bila transaksi aktif berubah nominal/tipe/dompet
+    if (oldTx && !oldTx.deleted_at) {
+      const oldDompet = String(oldTx.dompet || '').trim().toLowerCase() || null;
+      const oldTipe = String(oldTx.tipe || '').toUpperCase();
+      const oldNominal = Number(oldTx.nominal) || 0;
+      const oldDelta =
+        oldTipe === 'MASUK' ? oldNominal : oldTipe === 'KELUAR' ? -oldNominal : 0;
+      const newDelta =
+        tipeBaru === 'MASUK' ? nominalBaru : tipeBaru === 'KELUAR' ? -nominalBaru : 0;
+
+      if (oldDompet === dompetBaru) {
+        if (dompetBaru && newDelta !== oldDelta) {
+          await adjustWalletBalance(familyId, dompetBaru, newDelta - oldDelta);
+        }
+      } else {
+        if (oldDompet && oldDelta !== 0) {
+          await adjustWalletBalance(familyId, oldDompet, -oldDelta);
+        }
+        if (dompetBaru && newDelta !== 0) {
+          await adjustWalletBalance(familyId, dompetBaru, newDelta);
+        }
+      }
+    }
 
     if (Array.isArray(payload.items)) {
       await supabase
@@ -849,6 +883,17 @@ export async function apiPost(action, payload = {}) {
         .eq('family_id', familyId)
         .eq('id', payload.id);
       if (error) throw error;
+
+      // Kembalikan saldo dompet saat transaksi dihapus
+      if (tx && !tx.deleted_at && tx.dompet) {
+        const txTipe = String(tx.tipe || '').toUpperCase();
+        const txNominal = Number(tx.nominal) || 0;
+        const reverseDelta =
+          txTipe === 'MASUK' ? -txNominal : txTipe === 'KELUAR' ? txNominal : 0;
+        if (reverseDelta !== 0) {
+          await adjustWalletBalance(familyId, tx.dompet, reverseDelta);
+        }
+      }
       return fetchDashboardSupabase(familyId);
     }
 
@@ -924,11 +969,29 @@ export async function apiPost(action, payload = {}) {
 
     if (item?.data_json) {
       if (item.sumber_tab === 'Transaksi' && item.data_json.id) {
+        const { data: existingTx } = await supabase
+          .from('transaksi')
+          .select('tipe, nominal, dompet, deleted_at')
+          .eq('family_id', familyId)
+          .eq('id', item.data_json.id)
+          .maybeSingle();
+
         await supabase
           .from('transaksi')
           .update({ deleted_at: null, updated_at: new Date().toISOString() })
           .eq('family_id', familyId)
           .eq('id', item.data_json.id);
+
+        // Terapkan kembali saldo dompet saat transaksi dipulihkan dari trash
+        if (existingTx?.deleted_at && existingTx.dompet) {
+          const txTipe = String(existingTx.tipe || '').toUpperCase();
+          const txNominal = Number(existingTx.nominal) || 0;
+          const applyDelta =
+            txTipe === 'MASUK' ? txNominal : txTipe === 'KELUAR' ? -txNominal : 0;
+          if (applyDelta !== 0) {
+            await adjustWalletBalance(familyId, existingTx.dompet, applyDelta);
+          }
+        }
       } else if (item.sumber_tab === 'Portofolio_Saham') {
         await supabase.from('portofolio_saham').upsert(item.data_json);
       } else if (item.sumber_tab === 'Perhiasan') {
