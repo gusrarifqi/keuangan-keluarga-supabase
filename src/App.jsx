@@ -841,6 +841,23 @@ export default function App() {
 
   const needsLogin = isSupabaseEnabled && authChecked && !session;
 
+  // Reset posisi scroll saat berpindah dari halaman login ke dashboard atau ganti tab
+  // (mencegah kartu atas terpotong akibat scroll keyboard iOS Safari)
+  useEffect(() => {
+    const resetScroll = () => {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    };
+    resetScroll();
+    const rafId = requestAnimationFrame(resetScroll);
+    const timerId = setTimeout(resetScroll, 120);
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+    };
+  }, [activeUserId, needsLogin, tab]);
+
   if (isSupabaseEnabled && !authChecked) {
     return (
       <div className="min-h-screen bg-[#FAF8F5] flex flex-col items-center justify-center gap-3 text-[#735844]">

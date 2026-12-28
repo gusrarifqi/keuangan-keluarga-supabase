@@ -24,6 +24,9 @@ export default function LoginModal({ onSuccess }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     if (!supabase) {
       setErrorMsg('Supabase belum terkonfigurasi di environment.');
       return;
@@ -105,6 +108,9 @@ export default function LoginModal({ onSuccess }) {
         return;
       }
 
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
       onSuccess?.(data.session);
     } catch (err) {
       setErrorMsg(err?.message || 'Terjadi kesalahan. Coba lagi.');
