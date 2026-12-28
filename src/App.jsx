@@ -133,14 +133,12 @@ export default function App() {
       ? 'Sinkron ke Supabase'
       : 'Sinkron ke Google Sheets',
   });
-  const [aktorAktif, setAktorAktif] = useState(
+  const [aktorAktif] = useState(
     () => localStorage.getItem('keuangan_role') || 'Suami',
   );
-
-  const gantiAktorAktif = (role) => {
-    setAktorAktif(role);
-    localStorage.setItem('keuangan_role', role);
-  };
+  const lastUserIdRef = useRef(null);
+  const inFlightLoadRef = useRef(false);
+  const activeUserId = session?.user?.id ?? null;
 
   const [kursUSD, setKursUSD] = useState(
     () => Number(localStorage.getItem('keuangan_kurs_usd')) || 18423.9,
@@ -197,11 +195,13 @@ export default function App() {
 
   const loadAll = useCallback(
     async ({ withOverlay = true, isInitial = false } = {}) => {
-      if (isSupabaseEnabled && !session) {
+      if (isSupabaseEnabled && !activeUserId) {
         setLoading(false);
         setOverlay((prev) => ({ ...prev, open: false }));
         return;
       }
+      if (inFlightLoadRef.current) return;
+      inFlightLoadRef.current = true;
 
       setLoading(true);
       setError('');
@@ -254,13 +254,14 @@ export default function App() {
               : 'Gagal memuat data dari Google Sheets'),
         );
       } finally {
+        inFlightLoadRef.current = false;
         setLoading(false);
         if (withOverlay) {
           setOverlay((prev) => ({ ...prev, open: false }));
         }
       }
     },
-    [session],
+    [activeUserId],
   );
 
   useEffect(() => {
@@ -273,15 +274,29 @@ export default function App() {
 
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
-      setSession(data?.session ?? null);
+      const nextSession = data?.session ?? null;
+      lastUserIdRef.current = nextSession?.user?.id ?? null;
+      setSession(nextSession);
       setAuthChecked(true);
     });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
-      clearSupabaseFamilyCache();
+      const nextUserId = nextSession?.user?.id ?? null;
+      const userChanged = nextUserId !== lastUserIdRef.current;
+
+      if (event === 'TOKEN_REFRESHED' && !userChanged) {
+        setSession(nextSession);
+        return;
+      }
+
+      if (event === 'SIGNED_OUT' || userChanged) {
+        clearSupabaseFamilyCache();
+      }
+
+      lastUserIdRef.current = nextUserId;
       setSession(nextSession ?? null);
       setAuthChecked(true);
       if (!nextSession) {
@@ -300,14 +315,14 @@ export default function App() {
 
   useEffect(() => {
     if (!authChecked) return;
-    if (isSupabaseEnabled && !session) {
+    if (isSupabaseEnabled && !activeUserId) {
       setLoading(false);
       setOverlay((prev) => ({ ...prev, open: false }));
       return;
     }
     const hasCache = Boolean(localStorage.getItem('keuangan_cache_v1'));
     loadAll({ withOverlay: !hasCache, isInitial: true });
-  }, [authChecked, session, loadAll]);
+  }, [authChecked, activeUserId, loadAll]);
 
   const handleLogout = async () => {
     if (!isSupabaseEnabled || !supabase) return;

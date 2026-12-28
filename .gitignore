@@ -13,6 +13,7 @@ dist-ssr
 *.local
 CSV/
 supabase/migrations/*seed*.sql
+supabase/.temp/
 
 # Editor directories and files
 .vscode/*
