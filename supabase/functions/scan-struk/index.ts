@@ -53,9 +53,13 @@ serve(async (req) => {
     }
 
     const configuredModel = Deno.env.get('GEMINI_MODEL')?.trim();
-    const models = configuredModel
-      ? [configuredModel, 'gemini-2.5-flash', 'gemini-2.0-flash']
-      : ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    const models = Array.from(
+      new Set(
+        [configuredModel, 'gemini-3.8-flash', 'gemini-2.5-flash'].filter(
+          (m): m is string => Boolean(m),
+        ),
+      ),
+    );
 
     const payload = {
       contents: [
