@@ -11,7 +11,9 @@ import {
   Check,
   Loader2,
   X,
+  Download,
 } from 'lucide-react';
+import { downloadBackupExcel } from '../utils/exportExcel';
 
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
@@ -41,6 +43,9 @@ export default function ProfilePage({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [exportMsg, setExportMsg] = useState('');
+  const [exportErr, setExportErr] = useState('');
 
   useEffect(() => {
     setDisplayName(userProfile?.displayName || '');
@@ -324,6 +329,58 @@ export default function ProfilePage({
         <div className="text-[11px] text-[#8A7E75]">
           {(perhiasan.list || []).length} item tercatat
         </div>
+      </div>
+
+      {/* Backup Database ke Excel */}
+      <div className="bg-white border border-[#EDE6DF] rounded-2xl p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#8C6D56]">
+              <Download className="w-4 h-4" /> Backup Database (.xlsx)
+            </div>
+            <p className="text-[10px] text-[#8A7E75] mt-0.5">
+              Export semua tabel ke 1 file Excel multi-sheet (siap di-import ke Google Sheets)
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={async () => {
+              setExporting(true);
+              setExportErr('');
+              setExportMsg('');
+              try {
+                const { filename, tableCount } = await downloadBackupExcel();
+                setExportMsg(`Berhasil export ${tableCount} sheet (${filename})`);
+                setTimeout(() => setExportMsg(''), 4000);
+              } catch (err) {
+                setExportErr(err?.message || 'Gagal mengekspor data ke Excel.');
+              } finally {
+                setExporting(false);
+              }
+            }}
+            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#735844] text-white text-xs font-semibold active:scale-95 transition disabled:opacity-60"
+          >
+            {exporting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Download className="w-3.5 h-3.5" />
+            )}
+            {exporting ? 'Export...' : 'Export'}
+          </button>
+        </div>
+
+        {exportMsg && (
+          <div className="rounded-xl border border-[#4F7A5E]/30 bg-[#4F7A5E]/10 px-3 py-2 text-[11px] text-[#4F7A5E] font-medium flex items-center gap-1.5">
+            <Check className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{exportMsg}</span>
+          </div>
+        )}
+        {exportErr && (
+          <div className="rounded-xl border border-[#B85C4F]/30 bg-[#B85C4F]/10 px-3 py-2 text-[11px] text-[#B85C4F] font-medium">
+            {exportErr}
+          </div>
+        )}
       </div>
 
       {onLogout && session && (

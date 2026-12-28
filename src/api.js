@@ -1759,3 +1759,37 @@ export async function apiPost(action, payload = {}) {
 
   throw new Error(`Action "${action}" belum dipetakan di adapter Supabase.`);
 }
+
+export async function exportAllTablesForBackup() {
+  if (!isSupabaseEnabled || !supabase) {
+    throw new Error('Backup Excel hanya tersedia saat terhubung ke Supabase.');
+  }
+  const familyId = await getFamilyId();
+
+  const queries = [
+    ['dompet', supabase.from('dompet').select('*').eq('family_id', familyId).order('kode', { ascending: true })],
+    ['transaksi', supabase.from('transaksi').select('*').eq('family_id', familyId).order('tanggal', { ascending: true })],
+    ['detail_belanja', supabase.from('detail_belanja').select('*').eq('family_id', familyId)],
+    ['baca_transaksi', supabase.from('baca_transaksi').select('*').eq('family_id', familyId)],
+    ['portofolio_saham', supabase.from('portofolio_saham').select('*').eq('family_id', familyId).order('ticker', { ascending: true })],
+    ['riwayat_saham', supabase.from('riwayat_saham').select('*').eq('family_id', familyId).order('tanggal', { ascending: true })],
+    ['log_transaksi_saham', supabase.from('log_transaksi_saham').select('*').eq('family_id', familyId).order('tanggal', { ascending: true })],
+    ['perhiasan', supabase.from('perhiasan').select('*').eq('family_id', familyId)],
+    ['cicilan', supabase.from('cicilan').select('*').eq('family_id', familyId)],
+    ['budget', supabase.from('budget').select('*').eq('family_id', familyId)],
+    ['tabungan', supabase.from('tabungan').select('*').eq('family_id', familyId)],
+    ['tagihan_rutin', supabase.from('tagihan_rutin').select('*').eq('family_id', familyId)],
+    ['riwayat_hapus', supabase.from('riwayat_hapus').select('*').eq('family_id', familyId).order('waktu_hapus', { ascending: false })],
+    ['app_settings', supabase.from('app_settings').select('*').eq('family_id', familyId)],
+  ];
+
+  const results = await Promise.all(queries.map(([, q]) => q));
+  const out = {};
+  queries.forEach(([key], idx) => {
+    if (results[idx].error) {
+      throw new Error(`Gagal export tabel ${key}: ${results[idx].error.message}`);
+    }
+    out[key] = results[idx].data || [];
+  });
+  return out;
+}
