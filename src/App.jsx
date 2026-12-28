@@ -577,27 +577,53 @@ export default function App() {
       reader.onload = (ev) => {
         const img = new Image();
         img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const MAX = 1024;
-          let { width, height } = img;
-          if (width > MAX || height > MAX) {
-            const ratio = Math.min(MAX / width, MAX / height);
-            width = Math.round(width * ratio);
-            height = Math.round(height * ratio);
+          try {
+            const canvas = document.createElement('canvas');
+            const MAX = 1024;
+            let { width, height } = img;
+            if (width > MAX || height > MAX) {
+              const ratio = Math.min(MAX / width, MAX / height);
+              width = Math.round(width * ratio);
+              height = Math.round(height * ratio);
+            }
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('Browser gagal memproses kanvas gambar.'));
+              return;
+            }
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+            const base64 = dataUrl.split(',')[1];
+            if (!base64) {
+              reject(new Error('Hasil kompresi gambar kosong.'));
+              return;
+            }
+            resolve({
+              base64,
+              mimeType: 'image/jpeg',
+            });
+          } catch (err) {
+            reject(
+              err instanceof Error
+                ? err
+                : new Error('Gagal mengompresi foto struk.'),
+            );
           }
-          canvas.width = width;
-          canvas.height = height;
-          canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
-          resolve({
-            base64: dataUrl.split(',')[1],
-            mimeType: 'image/jpeg',
-          });
         };
-        img.onerror = reject;
+        img.onerror = () =>
+          reject(
+            new Error(
+              'Format foto tidak didukung browser ini. Coba gunakan JPG/PNG atau ambil ulang foto.',
+            ),
+          );
         img.src = ev.target.result;
       };
-      reader.onerror = reject;
+      reader.onerror = () =>
+        reject(new Error('Gagal membaca file foto struk dari perangkat.'));
       reader.readAsDataURL(file);
     });
 

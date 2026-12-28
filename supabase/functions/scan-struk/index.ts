@@ -104,8 +104,36 @@ serve(async (req) => {
           throw new Error('Respons AI kosong dari Gemini.');
         }
 
-        const parsed = JSON.parse(rawText);
-        return new Response(JSON.stringify(parsed), {
+        const firstBrace = rawText.indexOf('{');
+        const lastBrace = rawText.lastIndexOf('}');
+        const jsonStr =
+          firstBrace !== -1 && lastBrace > firstBrace
+            ? rawText.slice(firstBrace, lastBrace + 1)
+            : rawText;
+
+        const parsed = JSON.parse(jsonStr);
+        const toInt = (val: unknown) => {
+          if (typeof val === 'number' && Number.isFinite(val)) {
+            return Math.round(val);
+          }
+          const digits = String(val ?? '').replace(/[^0-9]/g, '');
+          return digits ? parseInt(digits, 10) : 0;
+        };
+
+        const normalized = {
+          toko: String(parsed?.toko || parsed?.ket || 'Transaksi').trim(),
+          total: toInt(parsed?.total ?? parsed?.nominal),
+          items: Array.isArray(parsed?.items)
+            ? parsed.items
+                .map((it: { nama?: unknown; harga?: unknown }) => ({
+                  nama: String(it?.nama || '').trim(),
+                  harga: toInt(it?.harga),
+                }))
+                .filter((it: { nama: string; harga: number }) => it.nama)
+            : [],
+        };
+
+        return new Response(JSON.stringify(normalized), {
           status: 200,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });

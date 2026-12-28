@@ -1643,8 +1643,36 @@ export async function apiPost(action, payload = {}) {
       },
     });
     if (error) {
+      let detail = '';
+      let status = 0;
+      if (error.context && typeof error.context.text === 'function') {
+        status = error.context.status || 0;
+        try {
+          const rawText = await error.context.text();
+          try {
+            const errBody = JSON.parse(rawText);
+            detail = errBody?.error || errBody?.message || '';
+          } catch {
+            detail = rawText.slice(0, 200);
+          }
+        } catch {
+          // ignore body read failure
+        }
+      }
+      if (status === 404) {
+        throw new Error(
+          'Edge Function "scan-struk" belum di-deploy di Supabase.',
+        );
+      }
+      if (status === 401) {
+        throw new Error(
+          detail ||
+            'Akses ditolak (401). Coba login ulang atau deploy scan-struk dengan opsi --no-verify-jwt.',
+        );
+      }
       throw new Error(
-        error.message ||
+        detail ||
+          error.message ||
           'Edge Function scan-struk belum di-deploy atau GEMINI_API_KEY belum diset.',
       );
     }
