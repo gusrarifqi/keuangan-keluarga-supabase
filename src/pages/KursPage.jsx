@@ -6,14 +6,14 @@ import {
   CheckCircle2,
   Coins,
 } from 'lucide-react';
-import { apiGet } from '../api';
+import { apiGet, DEFAULT_KURS_USD } from '../api';
 
 const FALLBACK_RATES_IDR = {
-  USD: 16000,
+  USD: DEFAULT_KURS_USD,
   SGD: 11900,
   EUR: 17300,
   JPY: 105,
-  SAR: 4260,
+  SAR: DEFAULT_KURS_USD / 3.75,
   CNY: 2220,
   GBP: 20400,
   AUD: 10500,
@@ -30,12 +30,22 @@ const META = {
   AUD: { nama: 'Dolar Australia', bendera: '🇦🇺' },
 };
 
-const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+const rp = (n) =>
+  'Rp ' +
+  (Number(n) || 0).toLocaleString('id-ID', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 
-export default function KursPage({ kursUSD = 16000, onApplyKursUSD, onBack }) {
+export default function KursPage({
+  kursUSD = DEFAULT_KURS_USD,
+  onApplyKursUSD,
+  onBack,
+}) {
   const [ratesIDR, setRatesIDR] = useState(FALLBACK_RATES_IDR);
   const [metaInfo, setMetaInfo] = useState({ date: '-', source: 'fallback' });
   const [loading, setLoading] = useState(false);
+  const [savingKurs, setSavingKurs] = useState(false);
 
   const [nominal, setNominal] = useState('100');
   const [fromCurr, setFromCurr] = useState('USD');
@@ -52,11 +62,14 @@ export default function KursPage({ kursUSD = 16000, onApplyKursUSD, onBack }) {
         setRatesIDR(merged);
         setMetaInfo({
           date: res.date || '-',
-          source: res.source || 'sheets',
+          source: res.source || 'fallback',
         });
+      } else {
+        setMetaInfo({ date: '-', source: 'fallback' });
       }
     } catch (_) {
       setRatesIDR((prev) => ({ ...prev, USD: Number(kursUSD) || prev.USD }));
+      setMetaInfo({ date: '-', source: 'fallback' });
     } finally {
       setLoading(false);
     }
@@ -84,16 +97,25 @@ export default function KursPage({ kursUSD = 16000, onApplyKursUSD, onBack }) {
     setToCurr(fromCurr);
   }
 
-  function handlePakaiKursUSD() {
-    const usdRate = Number(ratesIDR.USD) || Number(kursUSD) || 16000;
-    onApplyKursUSD?.(usdRate);
-    setAppliedToast(true);
-    setTimeout(() => setAppliedToast(false), 2000);
+  async function handlePakaiKursUSD() {
+    const usdRate =
+      Number(ratesIDR.USD) || Number(kursUSD) || DEFAULT_KURS_USD;
+    setSavingKurs(true);
+    try {
+      await onApplyKursUSD?.(usdRate);
+      setAppliedToast(true);
+      setTimeout(() => setAppliedToast(false), 2000);
+    } catch (err) {
+      alert(err?.message || 'Gagal menyimpan kurs USD.');
+    } finally {
+      setSavingKurs(false);
+    }
   }
 
-  const usdAktif = Number(ratesIDR.USD) || Number(kursUSD) || 16000;
+  const usdAktif = Number(ratesIDR.USD) || Number(kursUSD) || DEFAULT_KURS_USD;
   const isSameAsAppUSD =
-    Math.round(usdAktif) === Math.round(Number(kursUSD) || 16000);
+    Math.round(usdAktif * 100) ===
+    Math.round((Number(kursUSD) || DEFAULT_KURS_USD) * 100);
 
   return (
     <div className="space-y-3">
@@ -141,18 +163,25 @@ export default function KursPage({ kursUSD = 16000, onApplyKursUSD, onBack }) {
           <button
             type="button"
             onClick={handlePakaiKursUSD}
-            className={`inline-flex items-center gap-1 px-3 py-2 rounded-full text-xs font-semibold transition active:scale-95 ${
+            disabled={savingKurs}
+            className={`inline-flex items-center gap-1 px-3 py-2 rounded-full text-xs font-semibold transition active:scale-95 disabled:opacity-60 ${
               appliedToast || isSameAsAppUSD
                 ? 'bg-[#4F7A5E]/15 text-[#4F7A5E]'
                 : 'bg-[#8C6D56] text-white'
             }`}
           >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            {appliedToast
-              ? 'Tersimpan'
-              : isSameAsAppUSD
-                ? 'Sudah Dipakai'
-                : `Pakai ${rpSingkatSafe(usdAktif)}`}
+            {savingKurs ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            )}
+            {savingKurs
+              ? 'Menyimpan...'
+              : appliedToast
+                ? 'Tersimpan'
+                : isSameAsAppUSD
+                  ? 'Sudah Dipakai'
+                  : `Pakai ${rpSingkatSafe(usdAktif)}`}
           </button>
         </div>
       </div>

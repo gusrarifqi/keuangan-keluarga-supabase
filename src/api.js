@@ -11,6 +11,8 @@ let cachedFamilyName = null;
 let cachedUserId = null;
 let inFlightFamilyPromise = null;
 
+export const DEFAULT_KURS_USD = 18423.9;
+
 export function clearSupabaseFamilyCache() {
   cachedFamilyId = null;
   cachedFamilyName = null;
@@ -337,14 +339,9 @@ async function fetchDashboardSupabase(familyId) {
       const qty = Number(r.qty) || 0;
       const hargaAvg = Number(r.harga_beli_avg) || 0;
       const hargaSekarang = Number(r.harga_sekarang) || hargaAvg;
-      const nilai =
-        Number(r.nilai_idr) ||
-        (mataUang === 'USD' ? qty * hargaSekarang * kursUSD : qty * hargaSekarang);
-      const pl =
-        Number(r.profil_loss_idr) ||
-        (mataUang === 'USD'
-          ? (hargaSekarang - hargaAvg) * qty * kursUSD
-          : (hargaSekarang - hargaAvg) * qty);
+      const kurs = mataUang === 'USD' ? kursUSD : 1;
+      const nilai = qty * hargaSekarang * kurs;
+      const pl = (hargaSekarang - hargaAvg) * qty * kurs;
       return {
         id: r.id,
         ticker: String(r.ticker || '').toUpperCase(),
@@ -565,17 +562,32 @@ export async function apiGet(action) {
       .eq('family_id', familyId)
       .maybeSingle();
 
-    const fallbackUsd = Number(settings?.kurs_usd_idr) || 18423.9;
+    const fallbackUsd = Number(settings?.kurs_usd_idr) || DEFAULT_KURS_USD;
     const fallbackRates = {
       USD: fallbackUsd,
       SGD: 11900,
       EUR: 17300,
       JPY: 105,
-      SAR: fallbackUsd / 3.75,
+      SAR: Math.round((fallbackUsd / 3.75) * 100) / 100,
       CNY: 2220,
       GBP: 20400,
       AUD: 10500,
     };
+
+    try {
+      const { data: liveData, error: liveErr } =
+        await supabase.functions.invoke('sync-kurs', { body: {} });
+      if (!liveErr && liveData?.ratesIDR?.USD) {
+        return {
+          base: 'IDR',
+          date: liveData.date || getCurrentDateIso(),
+          source: liveData.source || 'yahoo-live',
+          ratesIDR: { ...fallbackRates, ...liveData.ratesIDR },
+        };
+      }
+    } catch {
+      // lanjut ke fallback Frankfurter
+    }
 
     try {
       const resp = await fetch(
@@ -584,10 +596,16 @@ export async function apiGet(action) {
       if (resp.ok) {
         const json = await resp.json();
         const usdToIdr = Number(json?.rates?.IDR) || fallbackUsd;
-        const ratesIDR = { USD: usdToIdr, SAR: usdToIdr / 3.75 };
+        const ratesIDR = {
+          USD: Math.round(usdToIdr * 100) / 100,
+          SAR: Math.round((usdToIdr / 3.75) * 100) / 100,
+        };
         for (const sym of ['SGD', 'EUR', 'JPY', 'CNY', 'GBP', 'AUD']) {
           const usdToSym = Number(json?.rates?.[sym]);
-          ratesIDR[sym] = usdToSym > 0 ? usdToIdr / usdToSym : fallbackRates[sym];
+          ratesIDR[sym] =
+            usdToSym > 0
+              ? Math.round((usdToIdr / usdToSym) * 100) / 100
+              : fallbackRates[sym];
         }
         return {
           base: 'IDR',
@@ -1635,6 +1653,43 @@ export async function apiPost(action, payload = {}) {
     return apiGet('tagihan');
   }
 
+  if (action === 'syncHargaSaham') {
+    const { data, error } = await supabase.functions.invoke('sync-saham', {
+      body: { familyId },
+    });
+    if (error) {
+      let detail = '';
+      let status = 0;
+      if (error.context && typeof error.context.text === 'function') {
+        status = error.context.status || 0;
+        try {
+          const rawText = await error.context.text();
+          try {
+            const errBody = JSON.parse(rawText);
+            const rawDetail = errBody?.error || errBody?.message || '';
+            detail =
+              typeof rawDetail === 'string'
+                ? rawDetail
+                : rawDetail?.message || JSON.stringify(rawDetail);
+          } catch {
+            detail = rawText.slice(0, 200);
+          }
+        } catch {
+          // ignore
+        }
+      }
+      if (status === 404) {
+        throw new Error('Edge Function "sync-saham" belum di-deploy di Supabase.');
+      }
+      throw new Error(detail || error.message || 'Gagal sinkronisasi harga saham.');
+    }
+    if (data?.error) {
+      throw new Error(data.error);
+    }
+    const dashboard = await fetchDashboardSupabase(familyId);
+    return { sync: data, dashboard };
+  }
+
   if (action === 'scanStruk') {
     const { data, error } = await supabase.functions.invoke('scan-struk', {
       body: {
@@ -1651,7 +1706,11 @@ export async function apiPost(action, payload = {}) {
           const rawText = await error.context.text();
           try {
             const errBody = JSON.parse(rawText);
-            detail = errBody?.error || errBody?.message || '';
+            const rawDetail = errBody?.error || errBody?.message || '';
+            detail =
+              typeof rawDetail === 'string'
+                ? rawDetail
+                : rawDetail?.message || JSON.stringify(rawDetail);
           } catch {
             detail = rawText.slice(0, 200);
           }
@@ -1680,6 +1739,22 @@ export async function apiPost(action, payload = {}) {
       throw new Error(data.error);
     }
     return data;
+  }
+
+  if (action === 'simpanKursUSD') {
+    const nextKurs = Number(payload.kursUSD ?? payload.kurs);
+    if (!Number.isFinite(nextKurs) || nextKurs <= 0) {
+      throw new Error('Nilai kurs USD harus lebih dari 0.');
+    }
+    const { error } = await supabase.from('app_settings').upsert(
+      {
+        family_id: familyId,
+        kurs_usd_idr: nextKurs,
+      },
+      { onConflict: 'family_id' },
+    );
+    if (error) throw error;
+    return fetchDashboardSupabase(familyId);
   }
 
   throw new Error(`Action "${action}" belum dipetakan di adapter Supabase.`);

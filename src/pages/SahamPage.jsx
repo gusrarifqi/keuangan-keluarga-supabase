@@ -16,6 +16,7 @@ import {
   TrendingUp,
   ArrowUpRight,
   History,
+  RefreshCw,
 } from 'lucide-react';
 import { apiPost } from '../api';
 import SahamAlokasiCard from '../components/SahamAlokasiCard';
@@ -42,6 +43,8 @@ export default function SahamPage({
   const [selectedWeek, setSelectedWeek] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState(null);
   const [deletingKey, setDeletingKey] = useState(null);
 
   // Modal Jual Saham
@@ -77,6 +80,35 @@ export default function SahamPage({
   const sahamIstri = (s.list || []).filter(
     (item) => String(item.pemilik || '').toLowerCase() === 'istri',
   );
+  const sahamLainnya = (s.list || []).filter((item) => {
+    const p = String(item.pemilik || 'Suami').toLowerCase();
+    return p !== 'suami' && p !== 'istri';
+  });
+
+  async function handleSyncSaham() {
+    if (syncing) return;
+    setSyncing(true);
+    setSyncMsg(null);
+    try {
+      const res = await apiPost('syncHargaSaham');
+      if (res?.dashboard && onRefreshDashboard) {
+        onRefreshDashboard(res.dashboard);
+      }
+      const count = res?.sync?.updatedCount ?? 0;
+      setSyncMsg({
+        ok: true,
+        text: `Harga saham diperbarui (${count} posisi)`,
+      });
+      setTimeout(() => setSyncMsg(null), 2800);
+    } catch (err) {
+      setSyncMsg({
+        ok: false,
+        text: err?.message || 'Gagal memperbarui harga saham.',
+      });
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   function openSellModal(item) {
     setSellItem(item);
@@ -296,7 +328,8 @@ export default function SahamPage({
 
   const estRealized = sellItem
     ? (Number(sellForm.harga || 0) - Number(sellItem.hargaAvg || 0)) *
-      Number(sellForm.qty || 0)
+      Number(sellForm.qty || 0) *
+      (sellItem.mataUang === 'USD' ? kursUSD : 1)
     : 0;
 
   return (
@@ -314,14 +347,37 @@ export default function SahamPage({
           <h2 className="text-sm font-bold text-[#3D3129]">Portofolio Saham</h2>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowModal(true)}
-          className="inline-flex items-center gap-1 bg-[#8C6D56] text-white px-3 py-1.5 rounded-xl text-xs font-semibold active:scale-95 transition"
-        >
-          <Plus className="w-3.5 h-3.5" /> Beli
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleSyncSaham}
+            disabled={syncing}
+            className="inline-flex items-center gap-1 bg-white border border-[#EDE6DF] text-[#735844] px-2.5 py-1.5 rounded-xl text-xs font-semibold active:scale-95 transition disabled:opacity-60"
+            title="Refresh harga saham live"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowModal(true)}
+            className="inline-flex items-center gap-1 bg-[#8C6D56] text-white px-3 py-1.5 rounded-xl text-xs font-semibold active:scale-95 transition"
+          >
+            <Plus className="w-3.5 h-3.5" /> Beli
+          </button>
+        </div>
       </div>
+
+      {syncMsg && (
+        <div
+          className={`px-3 py-2 rounded-xl border text-xs font-semibold ${
+            syncMsg.ok
+              ? 'bg-[#4F7A5E]/10 border-[#4F7A5E]/30 text-[#4F7A5E]'
+              : 'bg-[#B85C4F]/10 border-[#B85C4F]/30 text-[#B85C4F]'
+          }`}
+        >
+          {syncMsg.text}
+        </div>
+      )}
 
       {/* Ringkasan Card Putih */}
       <div className="bg-white border border-[#EDE6DF] rounded-2xl p-4 space-y-2.5 shadow-xs">
@@ -499,7 +555,7 @@ export default function SahamPage({
       </div>
 
       {/* Daftar Saham Suami & Istri */}
-      {sahamSuami.length === 0 && sahamIstri.length === 0 ? (
+      {sahamSuami.length === 0 && sahamIstri.length === 0 && sahamLainnya.length === 0 ? (
         <div className="bg-white border border-[#EDE6DF] rounded-2xl p-6 text-center space-y-1.5">
           <TrendingUp className="w-7 h-7 text-[#C8AD96] mx-auto" />
           <div className="text-xs text-[#8A7E75]">
@@ -518,6 +574,14 @@ export default function SahamPage({
             <div className="space-y-2">
               <div className="text-xs font-bold text-[#8A7E75] px-1">Istri</div>
               {sahamIstri.map(renderCardSaham)}
+            </div>
+          )}
+          {sahamLainnya.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-[#8A7E75] px-1">
+                Keluarga Lainnya
+              </div>
+              {sahamLainnya.map(renderCardSaham)}
             </div>
           )}
         </div>
@@ -575,7 +639,10 @@ export default function SahamPage({
                       </span>
                     </div>
                     <div className="text-[10px] text-[#8A7E75] mt-0.5">
-                      {tx.tanggal} • @{rp(tx.harga)}
+                      {tx.tanggal} • @
+                      {String(tx.pasar || '').toUpperCase() === 'US'
+                        ? `$${Number(tx.harga || 0).toFixed(2)}`
+                        : rp(tx.harga)}
                     </div>
                   </div>
                   {isSell && (

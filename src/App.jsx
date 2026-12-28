@@ -45,8 +45,9 @@ import {
   Check,
   Loader2,
   LogOut,
+  Menu,
 } from 'lucide-react';
-import { apiGet, apiPost } from './api';
+import { apiGet, apiPost, DEFAULT_KURS_USD } from './api';
 
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
@@ -120,6 +121,7 @@ export default function App() {
     }
   });
   const [openPlusMenu, setOpenPlusMenu] = useState(false);
+  const [openHeaderMenu, setOpenHeaderMenu] = useState(false);
   const strukInputRef = useRef(null);
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState(null);
@@ -141,7 +143,7 @@ export default function App() {
   const activeUserId = session?.user?.id ?? null;
 
   const [kursUSD, setKursUSD] = useState(
-    () => Number(localStorage.getItem('keuangan_kurs_usd')) || 18423.9,
+    () => Number(localStorage.getItem('keuangan_kurs_usd')) || DEFAULT_KURS_USD,
   );
 
   useEffect(() => {
@@ -165,12 +167,6 @@ export default function App() {
       localStorage.setItem('keuangan_kurs_usd', String(sheetKurs));
     }
   }, [dashboard]);
-
-  const updateKursUSD = (nextKurs) => {
-    const num = Number(nextKurs) || 16000;
-    setKursUSD(num);
-    localStorage.setItem('keuangan_kurs_usd', String(num));
-  };
 
   const [editTx, setEditTx] = useState(null);
   const [deletingTxId, setDeletingTxId] = useState(null);
@@ -349,6 +345,20 @@ export default function App() {
     } else {
       loadAll({ withOverlay: false });
     }
+  };
+
+  const updateKursUSD = async (nextKurs) => {
+    const num = Number(nextKurs);
+    if (!Number.isFinite(num) || num <= 0) {
+      throw new Error('Nilai kurs USD tidak valid.');
+    }
+    if (isSupabaseEnabled) {
+      const dash = await apiPost('simpanKursUSD', { kursUSD: num });
+      handleRefreshDashboard(dash);
+    }
+    setKursUSD(num);
+    localStorage.setItem('keuangan_kurs_usd', String(num));
+    showToast('Kurs USD disimpan ke database', 'success', 2200);
   };
 
   const handleRestoreTrash = async (item) => {
@@ -893,7 +903,7 @@ export default function App() {
               className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EFE7DF] text-[#735844] text-[10px] font-semibold border border-[#E5DAD0] max-w-[180px] truncate"
               title={userProfile.greetingLabel}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#4F7A5E] shrink-0" />
+              <span className="live-dot w-1.5 h-1.5 rounded-full bg-[#4F7A5E] shrink-0" />
               <span className="truncate">{userProfile.greetingLabel}</span>
             </span>
             <span className="text-[10px] text-[#9A8E85] font-medium">
@@ -901,43 +911,83 @@ export default function App() {
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="relative shrink-0">
           <button
             type="button"
-            onClick={aktifkanNotifikasi}
-            className="w-9 h-9 rounded-full bg-white border border-[#EDE6DF] shadow-xs flex items-center justify-center active:scale-95 transition hover:bg-[#F7F2EC]"
-            title="Aktifkan Notifikasi"
+            onClick={() => setOpenHeaderMenu((prev) => !prev)}
+            className={`w-9 h-9 rounded-full border shadow-xs flex items-center justify-center active:scale-95 transition ${
+              openHeaderMenu
+                ? 'bg-[#735844] border-[#735844] text-white'
+                : 'bg-white border-[#EDE6DF] text-[#735844] hover:bg-[#F7F2EC]'
+            }`}
+            title="Menu aksi"
+            aria-expanded={openHeaderMenu}
           >
-            <Bell className="w-4 h-4 text-[#735844]" />
+            {openHeaderMenu ? (
+              <X className="w-4 h-4" />
+            ) : (
+              <Menu className="w-4 h-4" />
+            )}
           </button>
-          <button
-            type="button"
-            onClick={() => setOpenTrash(true)}
-            className="w-9 h-9 rounded-full bg-white border border-[#EDE6DF] shadow-xs flex items-center justify-center active:scale-95 transition hover:bg-[#FDF2F0]"
-            title="Riwayat Hapus (Trash)"
-          >
-            <Trash2 className="w-4 h-4 text-[#B85C4F]" />
-          </button>
-          <button
-            type="button"
-            onClick={() => loadAll({ withOverlay: true, isInitial: false })}
-            disabled={loading || overlay.open || needsLogin}
-            className="w-9 h-9 rounded-full bg-white border border-[#EDE6DF] shadow-xs flex items-center justify-center active:scale-95 transition hover:bg-[#F7F2EC] disabled:opacity-50"
-            title="Muat ulang"
-          >
-            <RefreshCw
-              className={`w-4 h-4 text-[#735844] ${loading ? 'animate-spin' : ''}`}
-            />
-          </button>
-          {isSupabaseEnabled && session && (
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="w-9 h-9 rounded-full bg-white border border-[#EDE6DF] shadow-xs flex items-center justify-center active:scale-95 transition hover:bg-[#FDF2F0]"
-              title="Keluar akun keluarga"
-            >
-              <LogOut className="w-4 h-4 text-[#735844]" />
-            </button>
+
+          {openHeaderMenu && (
+            <>
+              <div
+                className="fixed inset-0 z-30"
+                onClick={() => setOpenHeaderMenu(false)}
+              />
+              <div className="dropdown-in absolute right-0 top-11 z-40 w-48 rounded-2xl bg-white border border-[#EDE6DF] shadow-xl p-1.5 space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenHeaderMenu(false);
+                    aktifkanNotifikasi();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#3D3129] hover:bg-[#FAF8F5] active:scale-[0.98] transition text-left"
+                >
+                  <Bell className="w-4 h-4 text-[#735844] shrink-0" />
+                  Notifikasi
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenHeaderMenu(false);
+                    setOpenTrash(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#3D3129] hover:bg-[#FAF8F5] active:scale-[0.98] transition text-left"
+                >
+                  <Trash2 className="w-4 h-4 text-[#735844] shrink-0" />
+                  Riwayat Hapus
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenHeaderMenu(false);
+                    loadAll({ withOverlay: true, isInitial: false });
+                  }}
+                  disabled={loading || overlay.open || needsLogin}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#3D3129] hover:bg-[#FAF8F5] active:scale-[0.98] transition text-left disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-4 h-4 text-[#735844] shrink-0 ${loading ? 'animate-spin' : ''}`}
+                  />
+                  Muat Ulang
+                </button>
+                {isSupabaseEnabled && session && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenHeaderMenu(false);
+                      handleLogout();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#3D3129] hover:bg-[#FDF2F0] hover:text-[#B85C4F] active:scale-[0.98] transition text-left border-t border-[#F3ECE6] mt-0.5 pt-2.5 rounded-t-none"
+                  >
+                    <LogOut className="w-4 h-4 shrink-0" />
+                    Keluar Akun
+                  </button>
+                )}
+              </div>
+            </>
           )}
         </div>
       </header>
@@ -952,9 +1002,9 @@ export default function App() {
         <div key={tab} className="tab-fade-in space-y-4">
           {tab === 'dashboard' && (
             <div className="space-y-4">
-              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#4B392C] via-[#6E5340] to-[#8C6D56] p-5 text-white shadow-lg shadow-[#6E5340]/20">
-                <div className="pointer-events-none absolute -top-10 -right-10 w-36 h-36 rounded-full bg-white/10 blur-2xl" />
-                <div className="pointer-events-none absolute -bottom-12 -left-8 w-32 h-32 rounded-full bg-[#F5DFC6]/10 blur-2xl" />
+              <div className="card-pop relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#4B392C] via-[#6E5340] to-[#8C6D56] p-5 text-white shadow-lg shadow-[#6E5340]/20">
+                <div className="hero-orb-1 pointer-events-none absolute -top-10 -right-10 w-36 h-36 rounded-full bg-white/10 blur-2xl" />
+                <div className="hero-orb-2 pointer-events-none absolute -bottom-12 -left-8 w-32 h-32 rounded-full bg-[#F5DFC6]/10 blur-2xl" />
 
                 <div className="relative z-10">
                   <div className="flex items-center justify-between">
@@ -1034,11 +1084,11 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="bg-white/70 border border-[#EDE6DF] rounded-3xl p-3 shadow-xs">
+              <div style={{ animationDelay: "55ms" }} className="card-pop bg-white/70 border border-[#EDE6DF] rounded-3xl p-3 shadow-xs">
                 <QuickMenu onSelect={(menuId) => setTab(menuId)} />
               </div>
 
-              <div className="bg-white border border-[#EDE6DF] rounded-3xl p-4 shadow-xs">
+              <div style={{ animationDelay: "110ms" }} className="card-pop bg-white border border-[#EDE6DF] rounded-3xl p-4 shadow-xs">
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-xl bg-[#F3ECE5] flex items-center justify-center shrink-0">
@@ -1304,7 +1354,7 @@ export default function App() {
             alt="Beranda"
             className={`w-7 h-7 object-contain transition-all duration-200 ${
               tab === 'dashboard'
-                ? 'scale-110 opacity-100 drop-shadow-xs'
+                ? 'nav-active-bounce scale-110 opacity-100 drop-shadow-xs'
                 : 'opacity-70 grayscale-[15%]'
             }`}
           />
@@ -1323,7 +1373,7 @@ export default function App() {
             alt="Dompet"
             className={`w-7 h-7 object-contain transition-all duration-200 ${
               tab === 'dompet'
-                ? 'scale-110 opacity-100 drop-shadow-xs'
+                ? 'nav-active-bounce scale-110 opacity-100 drop-shadow-xs'
                 : 'opacity-70 grayscale-[15%]'
             }`}
           />
@@ -1368,7 +1418,7 @@ export default function App() {
             alt="Transaksi"
             className={`w-7 h-7 object-contain transition-all duration-200 ${
               tab === 'riwayat'
-                ? 'scale-110 opacity-100 drop-shadow-xs'
+                ? 'nav-active-bounce scale-110 opacity-100 drop-shadow-xs'
                 : 'opacity-70 grayscale-[15%]'
             }`}
           />
@@ -1392,7 +1442,7 @@ export default function App() {
             alt="Profil"
             className={`w-7 h-7 object-contain transition-all duration-200 ${
               tab === 'profile'
-                ? 'scale-110 opacity-100 drop-shadow-xs'
+                ? 'nav-active-bounce scale-110 opacity-100 drop-shadow-xs'
                 : 'opacity-70 grayscale-[15%]'
             }`}
           />
@@ -1403,12 +1453,12 @@ export default function App() {
       {/* MENU PILIHAN TOMBOL + */}
       {openPlusMenu && (
         <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-end justify-center"
+          className="backdrop-fade fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-end justify-center"
           onClick={(e) =>
             e.target === e.currentTarget && setOpenPlusMenu(false)
           }
         >
-          <div className="w-full max-w-md bg-white rounded-t-3xl p-5 space-y-3 border-t border-[#EDE6DF] shadow-2xl">
+          <div className="sheet-up w-full max-w-md bg-white rounded-t-3xl p-5 space-y-3 border-t border-[#EDE6DF] shadow-2xl">
             <div className="flex items-center justify-between mb-1">
               <h3 className="text-base font-bold text-[#2E241E]">
                 Tambah Transaksi
