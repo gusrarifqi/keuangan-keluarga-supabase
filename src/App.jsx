@@ -1,4 +1,5 @@
 import QuickMenu from './components/QuickMenu';
+import PullToRefresh from './components/PullToRefresh';
 import AddTxModal from './components/AddTxModal';
 import TxDetailModal from './components/TxDetailModal';
 import LoadingOverlay from './components/LoadingOverlay';
@@ -992,6 +993,19 @@ export default function App() {
         </div>
       </header>
 
+      <PullToRefresh
+        onRefresh={() => loadAll({ withOverlay: false, isInitial: false })}
+        disabled={
+          loading ||
+          overlay.open ||
+          needsLogin ||
+          openAddTx ||
+          openPlusMenu ||
+          openHeaderMenu ||
+          openTrash ||
+          Boolean(selectedTx)
+        }
+      >
       <main className="p-4 space-y-4">
         {error && (
           <div className="p-3 rounded-2xl bg-[#B85C4F]/10 border border-[#B85C4F]/30 text-xs text-[#B85C4F] font-medium">
@@ -1339,6 +1353,7 @@ export default function App() {
           )}
         </div>
       </main>
+      </PullToRefresh>
 
       {/* BOTTOM NAVIGATION (5 MENU) */}
       <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white/90 backdrop-blur-lg border-t border-[#EDE6DF] rounded-t-3xl px-3 py-2 flex items-center justify-around z-30 shadow-[0_-4px_20px_rgba(61,49,41,0.05)]">
