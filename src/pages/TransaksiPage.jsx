@@ -142,15 +142,109 @@ export default function TransaksiPage({
   const [selectedTx, setSelectedTx] = useState(null);
   const [markingAll, setMarkingAll] = useState(false);
 
+  const walletNameMap = useMemo(() => {
+    const map = {};
+    (dompetList || []).forEach((w) => {
+      const k = String(w?.kode || '').trim().toLowerCase();
+      if (k) {
+        map[k] = String(w?.nama || w?.nama_dompet || k.toUpperCase()).trim();
+      }
+    });
+    return map;
+  }, [dompetList]);
+
+  // Menggabungkan pasangan transfer (TF-...-OUT & TF-...-IN) menjadi 1 baris ringkas
+  const normalizedTxList = useMemo(() => {
+    const formatWalletName = (kodeOrText) => {
+      const clean = String(kodeOrText || '').trim();
+      if (!clean) return '-';
+      const key = clean.toLowerCase();
+      if (walletNameMap[key]) return walletNameMap[key];
+      const baseKey = key.replace(/_[a-z0-9]+$/, '');
+      if (walletNameMap[baseKey]) return walletNameMap[baseKey];
+      return clean.toUpperCase();
+    };
+
+    const groups = new Map();
+    const result = [];
+
+    txList.forEach((t) => {
+      const idStr = String(t?.id || '').trim();
+      const idUpper = idStr.toUpperCase();
+      const ketLower = String(t?.ket || '').toLowerCase();
+      const isTf =
+        idUpper.startsWith('TF-') ||
+        String(t?.tipe || '').toUpperCase() === 'TRANSFER' ||
+        ketLower.startsWith('transfer ke ') ||
+        ketLower.startsWith('transfer dari ');
+
+      if (!isTf || !idUpper.startsWith('TF-')) {
+        result.push(t);
+        return;
+      }
+
+      const baseId = idUpper.replace(/-(OUT|IN)$/i, '');
+      if (!groups.has(baseId)) {
+        const entry = {
+          baseId,
+          out: null,
+          in: null,
+          firstIndex: result.length,
+        };
+        groups.set(baseId, entry);
+        result.push(entry);
+      }
+      const entry = groups.get(baseId);
+      const tipeUpper = String(t?.tipe || '').toUpperCase();
+      if (idUpper.endsWith('-OUT') || tipeUpper === 'KELUAR') {
+        entry.out = t;
+      } else if (idUpper.endsWith('-IN') || tipeUpper === 'MASUK') {
+        entry.in = t;
+      } else if (!entry.out) {
+        entry.out = t;
+      } else {
+        entry.in = t;
+      }
+    });
+
+    return result.map((item) => {
+      if (!item || !item.baseId) return item;
+      const outTx = item.out;
+      const inTx = item.in;
+      const primary = outTx || inTx;
+
+      const outDompetRaw =
+        outTx?.dompet ||
+        (String(inTx?.ket || '').match(/transfer dari\s+(.+)$/i)?.[1] ?? '');
+      const inDompetRaw =
+        inTx?.dompet ||
+        (String(outTx?.ket || '').match(/transfer ke\s+(.+)$/i)?.[1] ?? '');
+
+      const asalLabel = formatWalletName(outDompetRaw);
+      const tujuanLabel = formatWalletName(inDompetRaw);
+
+      return {
+        ...primary,
+        tipe: 'TRANSFER',
+        ket: `TF ${asalLabel} → ${tujuanLabel}`,
+        dompet: String(outDompetRaw || primary?.dompet || '').toUpperCase(),
+        dompetTujuan: String(inDompetRaw || '').toUpperCase(),
+        dompetLabel: `${asalLabel} → ${tujuanLabel}`,
+        kategori: primary?.kategori || 'Transfer',
+        isMergedTransfer: Boolean(outTx && inTx),
+      };
+    });
+  }, [txList, walletNameMap]);
+
   const bulanOptions = useMemo(() => {
     const set = new Set();
-    txList.forEach((t) => {
+    normalizedTxList.forEach((t) => {
       const tglIso = String(t.tglIso || t.tgl || '').slice(0, 10);
       const ym = String(t.bulan || tglIso.slice(0, 7)).slice(0, 7);
       if (/^\d{4}-\d{2}$/.test(ym)) set.add(ym);
     });
     return Array.from(set).sort((a, b) => (a < b ? 1 : -1));
-  }, [txList]);
+  }, [normalizedTxList]);
 
   // Mereset seluruh input pencarian dan filter transaksi ke kondisi awal
   const resetFilter = () => {
@@ -172,7 +266,7 @@ export default function TransaksiPage({
     const dariIso = parseDateInput(fDari);
     const sampaiIso = parseDateInput(fSampai);
 
-    return txList.filter((t) => {
+    return normalizedTxList.filter((t) => {
       const idStr = String(t.id || '').toUpperCase();
       const isTf = idStr.startsWith('TF-') || t.tipe === 'TRANSFER';
       const jenisTx = isTf ? 'TRANSFER' : String(t.tipe || '').toUpperCase();
@@ -205,7 +299,7 @@ export default function TransaksiPage({
 
       return true;
     });
-  }, [txList, fSearch, fAktor, fDompet, fTipe, fBulan, fDari, fSampai]);
+  }, [normalizedTxList, fSearch, fAktor, fDompet, fTipe, fBulan, fDari, fSampai]);
 
   const unreadFilteredIds = useMemo(() => {
     return filtered

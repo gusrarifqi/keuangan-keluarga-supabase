@@ -1,14 +1,5 @@
 import { useRef, useState } from 'react';
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  Cell,
-} from 'recharts';
-import {
   ChevronLeft,
   Plus,
   Trash2,
@@ -20,6 +11,7 @@ import {
 } from 'lucide-react';
 import { apiPost } from '../api';
 import SahamAlokasiCard from '../components/SahamAlokasiCard';
+import SahamMingguanCard from '../components/SahamMingguanCard';
 import SlideToSaveButton from '../components/SlideToSaveButton';
 
 // Memformat angka menjadi string Rupiah tanpa desimal
@@ -68,7 +60,6 @@ export default function SahamPage({
   const localSyncTimerRef = useRef(null);
 
   const s = saham || { list: [], totalModal: 0, totalPL: 0, totalNilai: 0 };
-  const [selectedWeek, setSelectedWeek] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [localSyncing, setLocalSyncing] = useState(false);
@@ -506,133 +497,7 @@ export default function SahamPage({
       />
 
       {/* Grafik Mingguan (dari Riwayat_Saham) */}
-      <div className="bg-white border border-[#EDE6DF] rounded-2xl p-4 shadow-xs">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h3 className="text-sm font-bold text-[#3D3129]">
-              Perkembangan Mingguan
-            </h3>
-            <p className="text-[11px] text-[#8A7E75]">
-              Ketuk batang untuk melihat detail harian
-            </p>
-          </div>
-          <span className="text-[10px] font-semibold bg-[#F3ECE5] text-[#8C6D56] px-2.5 py-1 rounded-full">
-            Mingguan
-          </span>
-        </div>
-
-        {riwayatSahamMingguan.length === 0 ? (
-          <div className="text-center text-xs text-[#8A7E75] py-10">
-            Belum ada riwayat mingguan saham.
-          </div>
-        ) : (
-          <div className="h-48 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={riwayatSahamMingguan}
-                margin={{ top: 6, right: 6, left: -18, bottom: 0 }}
-              >
-                <XAxis
-                  dataKey="label"
-                  tick={{ fontSize: 10, fill: '#8A7E75' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tickFormatter={(v) =>
-                    `${(v / 1000000).toFixed(1).replace(/\.0$/, '')}jt`
-                  }
-                  tick={{ fontSize: 10, fill: '#8A7E75' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  formatter={(v) => [rp(v), 'Nilai Saham']}
-                  contentStyle={{
-                    borderRadius: '10px',
-                    border: '1px solid #EDE6DF',
-                    fontSize: '12px',
-                  }}
-                />
-                <Bar
-                  dataKey="nilaiAkhir"
-                  radius={[6, 6, 0, 0]}
-                  onClick={(data) => setSelectedWeek(data)}
-                  cursor="pointer"
-                >
-                  {riwayatSahamMingguan.map((entry, idx) => (
-                    <Cell
-                      key={entry.key || idx}
-                      fill={
-                        selectedWeek?.key === entry.key ? '#8C6D56' : '#C8AD96'
-                      }
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-
-        {selectedWeek && selectedWeek.harian && (
-          <div className="mt-3 pt-3 border-t border-dashed border-[#EDE6DF]">
-            <div className="flex items-center justify-between mb-2">
-              <div className="text-xs font-bold text-[#3D3129]">
-                Detail Harian — {selectedWeek.label}
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedWeek(null)}
-                className="text-[11px] font-semibold text-[#8C6D56]"
-              >
-                Tutup
-              </button>
-            </div>
-            <div className="space-y-1.5">
-              {selectedWeek.harian.map((h) => {
-                const naik = h.selisih > 0;
-                const turun = h.selisih < 0;
-                const warna = naik
-                  ? 'text-[#4F7A5E]'
-                  : turun
-                    ? 'text-[#B85C4F]'
-                    : 'text-[#8A7E75]';
-                const tanda = naik ? '+' : turun ? '-' : '';
-                const statusText = h.isFirstDay
-                  ? `Nilai awal tercatat ${rp(h.nilaiAkhir)}`
-                  : naik
-                    ? `Naik dari ${rp(h.nilaiAwal)} ke ${rp(h.nilaiAkhir)}`
-                    : turun
-                      ? `Turun dari ${rp(h.nilaiAwal)} ke ${rp(h.nilaiAkhir)}`
-                      : `Tetap ${rp(h.nilaiAkhir)}`;
-
-                return (
-                  <div
-                    key={h.tanggal}
-                    className="flex items-center justify-between py-1.5 border-b border-[#F3ECE6] last:border-none text-xs"
-                  >
-                    <div>
-                      <div className="font-semibold text-[#3D3129]">
-                        {h.tanggal}
-                      </div>
-                      <div className="text-[10px] text-[#8A7E75]">
-                        {statusText}
-                      </div>
-                    </div>
-                    <div className={`font-bold tabular-nums ${warna}`}>
-                      {h.isFirstDay
-                        ? 'Awal'
-                        : h.selisih === 0
-                          ? '0'
-                          : `${tanda}${rp(Math.abs(h.selisih))}`}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
+      <SahamMingguanCard riwayatSahamMingguan={riwayatSahamMingguan} />
 
       {/* Daftar Saham Suami & Istri */}
       {sahamSuami.length === 0 && sahamIstri.length === 0 && sahamLainnya.length === 0 ? (

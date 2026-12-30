@@ -11,6 +11,7 @@ import TagihanPage from './pages/TagihanPage';
 import TabunganPage from './pages/TabunganPage';
 import PerhiasanPage from './pages/PerhiasanPage';
 import KategoriChart from './components/KategoriChart';
+import TrenPengeluaranCard from './components/TrenPengeluaranCard';
 import TrashModal from './components/TrashModal';
 import TransaksiPage from './pages/TransaksiPage';
 import KalenderTransaksi from './components/KalenderTransaksi';
@@ -27,15 +28,6 @@ import {
 } from './api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  CartesianGrid,
-} from 'recharts';
-import {
   Plus,
   Camera,
   PenLine,
@@ -48,7 +40,6 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Sparkles,
-  TrendingUp,
   Check,
   Loader2,
   LogOut,
@@ -970,21 +961,6 @@ export default function App() {
     }
   };
 
-  const chartData = useMemo(() => {
-    const map = dashboard?.pengeluaranPerBulan || {};
-    const keys = Object.keys(map).sort();
-    return keys.map((k) => ({
-      key: k,
-      bulan: formatBulanLabel(k),
-      total: Number(map[k]) || 0,
-    }));
-  }, [dashboard]);
-
-  const maxPengeluaran = useMemo(() => {
-    if (!chartData.length) return 0;
-    return Math.max(...chartData.map((d) => d.total));
-  }, [chartData]);
-
   const userProfile = useMemo(() => {
     const meta = session?.user?.user_metadata || {};
     const emailPrefix = String(session?.user?.email || '').split('@')[0] || '';
@@ -1281,118 +1257,10 @@ export default function App() {
                 <QuickMenu onSelect={(menuId) => setTab(menuId)} />
               </div>
 
-              <div style={{ animationDelay: "110ms" }} className="card-pop bg-white border border-[#EDE6DF] rounded-3xl p-4 shadow-xs">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-[#F3ECE5] flex items-center justify-center shrink-0">
-                      <TrendingUp className="w-4 h-4 text-[#8C6D56]" />
-                    </div>
-                    <div>
-                      <h2 className="text-sm font-bold text-[#2E241E]">
-                        Tren Pengeluaran
-                      </h2>
-                      <p className="text-[11px] text-[#8A7E75]">
-                        Puncak:{' '}
-                        <span className="font-semibold text-[#B85C4F]">
-                          {rp(maxPengeluaran)}
-                        </span>
-                      </p>
-                    </div>
-                  </div>
-                  <span className="text-[10px] font-semibold bg-[#F3ECE5] text-[#735844] px-2.5 py-1 rounded-full shrink-0">
-                    ● Bulanan
-                  </span>
-                </div>
-
-                {chartData.length === 0 ? (
-                  <div className="text-center text-xs text-[#8A7E75] py-10 bg-[#FAF8F5] rounded-2xl border border-dashed border-[#E5DAD0]">
-                    Belum ada data pengeluaran.
-                  </div>
-                ) : (
-                  <div className="h-48 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart
-                        data={chartData}
-                        margin={{ top: 10, right: 8, left: -18, bottom: 0 }}
-                      >
-                        <defs>
-                          <linearGradient
-                            id="nudeGrad"
-                            x1="0"
-                            y1="0"
-                            x2="0"
-                            y2="1"
-                          >
-                            <stop
-                              offset="5%"
-                              stopColor="#8C6D56"
-                              stopOpacity={0.35}
-                            />
-                            <stop
-                              offset="95%"
-                              stopColor="#8C6D56"
-                              stopOpacity={0.02}
-                            />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid
-                          strokeDasharray="4 4"
-                          stroke="#EFE9E2"
-                          vertical={false}
-                        />
-                        <XAxis
-                          dataKey="bulan"
-                          tick={{ fontSize: 10, fill: '#8A7E75' }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          tickFormatter={(v) =>
-                            `${(v / 1000000).toFixed(1).replace(/\.0$/, '')}jt`
-                          }
-                          tick={{ fontSize: 10, fill: '#8A7E75' }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <Tooltip
-                          formatter={(val) => [rp(val), 'Pengeluaran']}
-                          contentStyle={{
-                            borderRadius: '14px',
-                            border: '1px solid #EDE6DF',
-                            boxShadow: '0 8px 20px rgba(61,49,41,0.08)',
-                            fontSize: '12px',
-                            backgroundColor: '#fff',
-                          }}
-                        />
-                        <Area
-                          type="monotone"
-                          dataKey="total"
-                          stroke="#735844"
-                          strokeWidth={2.5}
-                          fill="url(#nudeGrad)"
-                          dot={(props) => {
-                            const { cx, cy, payload } = props;
-                            const isPeak =
-                              payload.total === maxPengeluaran &&
-                              chartData.length > 1;
-                            return (
-                              <circle
-                                key={payload.key}
-                                cx={cx}
-                                cy={cy}
-                                r={isPeak ? 5.5 : 3.5}
-                                fill={isPeak ? '#B85C4F' : '#8C6D56'}
-                                stroke="#fff"
-                                strokeWidth={2}
-                              />
-                            );
-                          }}
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </div>
+              <TrenPengeluaranCard
+                txList={dashboard?.txList || []}
+                hideSaldo={hideSaldo}
+              />
 
               <KategoriChart
                 txList={dashboard?.txList || []}

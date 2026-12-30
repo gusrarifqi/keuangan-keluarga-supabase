@@ -28,9 +28,26 @@ const rpSingkat = (n) => {
 
 const PALETTE = ['#8C6D56', '#4F7A5E', '#D98A3C', '#4D7C8A', '#C8AD96'];
 
+const RANGE_OPTIONS = [
+  { id: 7, label: '7H', desc: '7 Hari' },
+  { id: 14, label: '14H', desc: '14 Hari' },
+  { id: 30, label: '30H', desc: '30 Hari' },
+];
+
+// Memformat tanggal ISO YYYY-MM-DD menjadi label singkat Indonesia (mis. "30 Des")
+const formatShortDate = (raw) => {
+  const s = String(raw || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return String(raw || '');
+  const dt = new Date(`${s}T00:00:00`);
+  return dt.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+  });
+};
+
 /**
  * Kartu ringkasan portofolio saham: filter pasar (Semua/IDX/US), grafik donut
- * alokasi emiten, top gainer/loser, serta sparkline tren nilai portofolio.
+ * alokasi emiten, top gainer/loser, serta sparkline tren harian (7H/14H/30H) interaktif.
  */
 export default function SahamAlokasiCard({
   saham,
@@ -39,7 +56,9 @@ export default function SahamAlokasiCard({
   kursUSD = 16000,
 }) {
   const [pasarFilter, setPasarFilter] = useState('SEMUA'); // 'SEMUA' | 'IDX' | 'US'
+  const [rangeDays, setRangeDays] = useState(14);
   const [showSparkDetail, setShowSparkDetail] = useState(false);
+  const [selectedIdx, setSelectedIdx] = useState(null);
 
   const rawItems = useMemo(() => {
     if (Array.isArray(saham?.list)) return saham.list;
@@ -168,7 +187,7 @@ export default function SahamAlokasiCard({
     return acc;
   }, []);
 
-  // Sparkline & detail titik mengikuti filter pasar
+  // Sparkline & detail titik harian mengikuti filter pasar & rentang 7H/14H/30H
   const { sparkPoints, sparkLabels, sparkDelta, sparkEntries } = useMemo(() => {
     const rows = Array.isArray(riwayatSahamMingguan)
       ? riwayatSahamMingguan
@@ -176,7 +195,45 @@ export default function SahamAlokasiCard({
     const ratio =
       pasarFilter === 'IDX' ? idxRatio : pasarFilter === 'US' ? usRatio : 1;
 
-    if (rows.length < 2) {
+    // Ekstrak seluruh snapshot harian unik dari riwayat mingguan
+    const dailyMap = new Map();
+    for (const r of rows) {
+      const harian = Array.isArray(r?.harian) ? r.harian : [];
+      if (harian.length > 0) {
+        for (const h of harian) {
+          const tgl = String(h?.tanggal || '').slice(0, 10);
+          let val = Number(h?.nilaiAkhir) || 0;
+          if (!tgl || val <= 0) continue;
+          if (pasarFilter === 'IDX' && h?.nilaiIDX != null) {
+            val = Number(h.nilaiIDX) || 0;
+          } else if (pasarFilter === 'US' && h?.nilaiUS != null) {
+            val = Number(h.nilaiUS) || 0;
+          } else if (pasarFilter !== 'SEMUA') {
+            val = val * ratio;
+          }
+          dailyMap.set(tgl, { tanggal: tgl, label: formatShortDate(tgl), nilai: val });
+        }
+      } else {
+        const tgl = String(r?.tanggal || r?.key || '').slice(0, 10);
+        let val = Number(r?.nilaiAkhir) || 0;
+        if (!tgl || val <= 0) continue;
+        if (pasarFilter === 'IDX' && r?.nilaiIDX != null) {
+          val = Number(r.nilaiIDX) || 0;
+        } else if (pasarFilter === 'US' && r?.nilaiUS != null) {
+          val = Number(r.nilaiUS) || 0;
+        } else if (pasarFilter !== 'SEMUA') {
+          val = val * ratio;
+        }
+        dailyMap.set(tgl, { tanggal: tgl, label: formatShortDate(tgl), nilai: val });
+      }
+    }
+
+    const allDaily = Array.from(dailyMap.values()).sort((a, b) =>
+      a.tanggal.localeCompare(b.tanggal),
+    );
+    const sliced = allDaily.slice(-rangeDays);
+
+    if (sliced.length < 2) {
       const base = totalNilai || 100;
       const now = new Date();
       const fmt = (daysAgo) => {
@@ -188,8 +245,9 @@ export default function SahamAlokasiCard({
         });
       };
       const pts = [base * 0.92, base * 0.95, base * 0.94, base * 0.98, base];
-      const lbls = [fmt(28), fmt(21), fmt(14), fmt(7), fmt(0)];
+      const lbls = [fmt(rangeDays), fmt(Math.round(rangeDays * 0.75)), fmt(Math.round(rangeDays * 0.5)), fmt(Math.round(rangeDays * 0.25)), fmt(0)];
       const entries = pts.map((v, i) => ({
+        tanggal: lbls[i],
         label: lbls[i],
         nilai: v,
         delta: i === 0 ? 0 : v - pts[i - 1],
@@ -202,33 +260,9 @@ export default function SahamAlokasiCard({
       };
     }
 
-    const entries = rows.map((r, i) => {
-      let val = Number(r?.nilaiAkhir) || 0;
-      if (pasarFilter === 'IDX' && r?.nilaiIDX != null) {
-        val = Number(r.nilaiIDX) || 0;
-      } else if (pasarFilter === 'US' && r?.nilaiUS != null) {
-        val = Number(r.nilaiUS) || 0;
-      } else if (pasarFilter !== 'SEMUA') {
-        val = val * ratio;
-      }
-
-      const harian = Array.isArray(r?.harian) ? r.harian : [];
-      const firstOrLast =
-        i === 0
-          ? harian[0]?.tanggal
-          : i === rows.length - 1
-            ? harian[harian.length - 1]?.tanggal
-            : null;
-      const label = String(
-        firstOrLast || r?.tanggal || r?.label || r?.key || `M-${i + 1}`,
-      );
-
-      return { label, nilai: val };
-    });
-
-    const withDelta = entries.map((e, i) => ({
+    const withDelta = sliced.map((e, i) => ({
       ...e,
-      delta: i === 0 ? 0 : e.nilai - entries[i - 1].nilai,
+      delta: i === 0 ? 0 : e.nilai - sliced[i - 1].nilai,
     }));
 
     const pts = withDelta.map((e) => e.nilai);
@@ -240,19 +274,20 @@ export default function SahamAlokasiCard({
       sparkDelta: pts[pts.length - 1] - pts[0],
       sparkEntries: withDelta,
     };
-  }, [riwayatSahamMingguan, pasarFilter, idxRatio, usRatio, totalNilai]);
+  }, [riwayatSahamMingguan, pasarFilter, idxRatio, usRatio, totalNilai, rangeDays]);
 
   const sparkPath = useMemo(() => {
     const w = 320;
-    const h = 58;
+    const h = 64;
     const min = Math.min(...sparkPoints);
     const max = Math.max(...sparkPoints);
     const span = max - min || 1;
 
     const coords = sparkPoints.map((v, idx) => {
-      const x = (idx / (sparkPoints.length - 1)) * w;
-      const y = h - 8 - ((v - min) / span) * (h - 18);
-      return { x, y };
+      const x =
+        sparkPoints.length > 1 ? (idx / (sparkPoints.length - 1)) * w : w / 2;
+      const y = h - 10 - ((v - min) / span) * (h - 22);
+      return { x, y, idx, val: v };
     });
 
     const line = coords
@@ -263,8 +298,43 @@ export default function SahamAlokasiCard({
       .join(' ');
     const area = `${line} L ${w} ${h} L 0 ${h} Z`;
     const last = coords[coords.length - 1];
-    return { line, area, last };
+    const peakIdx = max > 0 ? sparkPoints.indexOf(max) : -1;
+    const peak =
+      peakIdx >= 0 && peakIdx !== sparkPoints.length - 1
+        ? coords[peakIdx]
+        : null;
+    return { line, area, coords, last, peak, peakIdx };
   }, [sparkPoints]);
+
+  const activePoint =
+    selectedIdx !== null &&
+    selectedIdx >= 0 &&
+    selectedIdx < sparkPath.coords.length &&
+    selectedIdx < sparkEntries.length
+      ? {
+          idx: selectedIdx,
+          entry: sparkEntries[selectedIdx],
+          coord: sparkPath.coords[selectedIdx],
+          isPeak: selectedIdx === sparkPath.peakIdx,
+          isLast: selectedIdx === sparkEntries.length - 1,
+        }
+      : null;
+
+  const handleChartClick = (e) => {
+    if (sparkPath.coords.length === 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width) return;
+    const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const idx = Math.round(relX * (sparkPath.coords.length - 1));
+    setSelectedIdx((prev) => (prev === idx ? null : idx));
+  };
+
+  const tooltipLeftPct = activePoint
+    ? Math.max(20, Math.min(80, (activePoint.coord.x / 320) * 100))
+    : 50;
+
+  const activeRange =
+    RANGE_OPTIONS.find((r) => r.id === rangeDays) || RANGE_OPTIONS[1];
 
   const isDeltaGain = sparkDelta >= 0;
   const sparkStroke = isGain ? '#4F7A5E' : '#B85C4F';
@@ -336,7 +406,10 @@ export default function SahamAlokasiCard({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setPasarFilter(tab.id)}
+                onClick={() => {
+                  setPasarFilter(tab.id);
+                  setSelectedIdx(null);
+                }}
                 className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition ${
                   pasarFilter === tab.id
                     ? 'bg-[#8C6D56] text-white'
@@ -444,8 +517,9 @@ export default function SahamAlokasiCard({
             className="inline-flex items-center gap-1 font-semibold text-[#3D3129]"
           >
             <span>
-              Tren Nilai Portofolio (
-              {pasarFilter === 'SEMUA' ? 'Semua' : pasarFilter})
+              Tren Nilai (
+              {pasarFilter === 'SEMUA' ? 'Semua' : pasarFilter} •{' '}
+              {activeRange.desc})
             </span>
             <ChevronDown
               className={`w-3.5 h-3.5 text-[#8C6D56] transition-transform ${
@@ -454,7 +528,7 @@ export default function SahamAlokasiCard({
             />
           </button>
           <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+            className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums shrink-0 ${
               isDeltaGain
                 ? 'bg-[#4F7A5E]/15 text-[#4F7A5E]'
                 : 'bg-[#B85C4F]/15 text-[#B85C4F]'
@@ -465,42 +539,148 @@ export default function SahamAlokasiCard({
           </span>
         </div>
 
-        <svg
-          key={`spark-${pasarFilter}-${sparkPoints.join('-')}`}
-          viewBox="0 0 320 58"
-          className="w-full h-14 overflow-visible"
-        >
-          <defs>
-            <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={sparkStroke} stopOpacity="0.28" />
-              <stop offset="100%" stopColor={sparkStroke} stopOpacity="0.0" />
-            </linearGradient>
-          </defs>
-          <path d={sparkPath.area} fill="url(#sparkGrad)" />
-          <path
-            d={sparkPath.line}
-            fill="none"
-            stroke={sparkStroke}
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            className="m3-spark-line"
-          />
-          <circle
-            cx={sparkPath.last.x}
-            cy={sparkPath.last.y}
-            r="7"
-            fill={sparkStroke}
-            className="m3-pulse-dot"
-          />
-          <circle
-            cx={sparkPath.last.x}
-            cy={sparkPath.last.y}
-            r="4"
-            fill={sparkStroke}
-            stroke="#FFFFFF"
-            strokeWidth="2"
-          />
-        </svg>
+        {/* Pilihan rentang 7H / 14H / 30H */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] text-[#8A7E75]">
+            {sparkEntries.length} data harian terakhir
+          </span>
+          <div className="inline-flex p-0.5 rounded-full bg-[#F3ECE5] border border-[#EDE6DF]">
+            {RANGE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setRangeDays(opt.id);
+                  setSelectedIdx(null);
+                }}
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold transition ${
+                  rangeDays === opt.id
+                    ? 'bg-[#8C6D56] text-white'
+                    : 'text-[#3D3129]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="relative pt-12">
+          {activePoint && (
+            <div
+              className="absolute top-0 z-10 -translate-x-1/2 pointer-events-none"
+              style={{ left: `${tooltipLeftPct}%` }}
+            >
+              <div className="bg-[#2E241E] text-white rounded-xl px-2.5 py-1.5 shadow-lg whitespace-nowrap text-center">
+                <div className="flex items-center justify-center gap-1 text-[10px] text-white/80">
+                  <span>{activePoint.entry.label}</span>
+                  {activePoint.isPeak && (
+                    <span className="px-1.5 py-0 rounded-full bg-[#4F7A5E] text-white text-[9px] font-bold">
+                      Puncak
+                    </span>
+                  )}
+                  {activePoint.isLast && (
+                    <span className="px-1.5 py-0 rounded-full bg-[#8C6D56] text-white text-[9px] font-bold">
+                      Terbaru
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs font-bold tabular-nums mt-0.5">
+                  {rp(activePoint.entry.nilai)}
+                </div>
+                {activePoint.idx > 0 && (
+                  <div className="text-[9px] text-white/70 tabular-nums">
+                    {activePoint.entry.delta > 0
+                      ? `+${rpSingkat(activePoint.entry.delta)}`
+                      : activePoint.entry.delta < 0
+                        ? `-${rpSingkat(Math.abs(activePoint.entry.delta))}`
+                        : 'Tetap'}
+                    {' vs sebelumnya'}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <svg
+            key={`spark-${pasarFilter}-${rangeDays}-${sparkPoints.join('-')}`}
+            viewBox="0 0 320 64"
+            onClick={handleChartClick}
+            className="w-full h-16 overflow-visible cursor-pointer touch-manipulation"
+            role="img"
+            aria-label="Grafik tren nilai portofolio saham"
+          >
+            <defs>
+              <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={sparkStroke} stopOpacity="0.28" />
+                <stop offset="100%" stopColor={sparkStroke} stopOpacity="0.0" />
+              </linearGradient>
+            </defs>
+            <path d={sparkPath.area} fill="url(#sparkGrad)" />
+            <path
+              d={sparkPath.line}
+              fill="none"
+              stroke={sparkStroke}
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="m3-spark-line"
+            />
+            {activePoint && (
+              <line
+                x1={activePoint.coord.x}
+                y1={0}
+                x2={activePoint.coord.x}
+                y2={64}
+                stroke="#8C6D56"
+                strokeWidth="1"
+                strokeDasharray="3 3"
+                opacity="0.65"
+              />
+            )}
+            {sparkPath.peak && (
+              <circle
+                cx={sparkPath.peak.x}
+                cy={sparkPath.peak.y}
+                r={activePoint?.idx === sparkPath.peakIdx ? 5.5 : 3.5}
+                fill="#4F7A5E"
+                stroke="#FFFFFF"
+                strokeWidth="2"
+              />
+            )}
+            <circle
+              cx={sparkPath.last.x}
+              cy={sparkPath.last.y}
+              r="7"
+              fill={sparkStroke}
+              className="m3-pulse-dot"
+            />
+            <circle
+              cx={sparkPath.last.x}
+              cy={sparkPath.last.y}
+              r="4"
+              fill={sparkStroke}
+              stroke="#FFFFFF"
+              strokeWidth="2"
+            />
+            {activePoint && !activePoint.isPeak && !activePoint.isLast && (
+              <circle
+                cx={activePoint.coord.x}
+                cy={activePoint.coord.y}
+                r="5"
+                fill={sparkStroke}
+                stroke="#FFFFFF"
+                strokeWidth="2"
+              />
+            )}
+          </svg>
+        </div>
+
+        {!activePoint && (
+          <div className="text-[10px] text-[#9A8E85] text-center">
+            Ketuk titik pada grafik untuk melihat nilai portofolio per hari
+          </div>
+        )}
 
         <div className="flex items-center justify-between text-[10px] text-[#8A7E75] tabular-nums px-0.5">
           <span>{sparkLabels[0]}</span>

@@ -10,6 +10,25 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'logo.png'],
+      workbox: {
+        runtimeCaching: [
+          {
+            urlPattern:
+              /^https:\/\/(cdn\.jsdelivr\.net|unpkg\.com)\/(npm\/idn-finlogos|gh\/Adekabang\/indonesia-logo-library)/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'wallet-bank-logos',
+              expiration: {
+                maxEntries: 80,
+                maxAgeSeconds: 60 * 60 * 24 * 90,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
+      },
       manifest: {
         name: 'Keuangan Keluarga',
         short_name: 'Keuangan',
