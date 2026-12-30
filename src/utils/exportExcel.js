@@ -17,6 +17,10 @@ const SHEET_ORDER = [
   { key: 'app_settings', name: 'App_Settings' },
 ];
 
+/**
+ * Mengubah nilai null/undefined menjadi string kosong dan object menjadi JSON string
+ * agar aman ditulis ke sel Excel.
+ */
 function sanitizeRow(row) {
   const out = {};
   for (const [k, v] of Object.entries(row || {})) {
@@ -31,6 +35,10 @@ function sanitizeRow(row) {
   return out;
 }
 
+/**
+ * Mengambil seluruh tabel keluarga dari Supabase lalu mengunduhnya
+ * sebagai satu file Excel (.xlsx) multi-sheet untuk backup.
+ */
 export async function downloadBackupExcel() {
   const [XLSX, tables] = await Promise.all([
     import('xlsx'),

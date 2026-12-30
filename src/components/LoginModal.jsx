@@ -2,6 +2,10 @@ import { useState } from 'react';
 import { Users, User, Mail, Lock, Loader2, Sparkles } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 
+/**
+ * Halaman login dan pendaftaran akun (email/password & Google OAuth)
+ * dengan pilihan mode akun Keluarga atau Pribadi.
+ */
 export default function LoginModal({ onSuccess }) {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [accountType, setAccountType] = useState('keluarga'); // 'keluarga' | 'pribadi'
@@ -16,12 +20,14 @@ export default function LoginModal({ onSuccess }) {
 
   const isRegister = mode === 'register';
 
+  // Berpindah antara tab Masuk dan Daftar Baru sekaligus mereset pesan error/info
   function switchMode(nextMode) {
     setMode(nextMode);
     setErrorMsg('');
     setInfoMsg('');
   }
 
+  // Menangani proses login atau registrasi akun menggunakan email & password
   async function handleSubmit(e) {
     e.preventDefault();
     if (document.activeElement instanceof HTMLElement) {
@@ -119,6 +125,7 @@ export default function LoginModal({ onSuccess }) {
     }
   }
 
+  // Memulai alur autentikasi Google OAuth melalui Supabase
   async function handleGoogleAuth() {
     if (!supabase) {
       setErrorMsg('Supabase belum terkonfigurasi di environment.');

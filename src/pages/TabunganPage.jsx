@@ -10,8 +10,13 @@ import {
 import { apiGet, apiPost } from '../api';
 import SlideToSaveButton from '../components/SlideToSaveButton';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
+/**
+ * Halaman target menabung: menampilkan progres tabungan, menambah/menghapus target,
+ * serta menyetor dana sekaligus mencatat transfer antar dompet.
+ */
 export default function TabunganPage({
   dompetList = [],
   tabunganList: externalList,
@@ -53,6 +58,7 @@ export default function TabunganPage({
 
   const tabunganList = externalList !== undefined ? externalList : internalList;
 
+  // Memperbarui state daftar tabungan lokal dan meneruskannya ke parent bila tersedia
   const setTabunganList = (next) => {
     const arr = Array.isArray(next) ? next : [];
     setInternalList(arr);
@@ -121,6 +127,7 @@ export default function TabunganPage({
       ? Math.min(100, Math.round((totalTerkumpul / totalTarget) * 100))
       : 0;
 
+  // Memvalidasi dan menyimpan target tabungan baru
   async function handleSimpanTarget(e) {
     e?.preventDefault?.();
     if (saving) return false;
@@ -159,6 +166,7 @@ export default function TabunganPage({
     }
   }
 
+  // Menjalankan validasi native form tambah target sebelum submit via tombol geser
   const handleSlideAdd = async () => {
     const formEl = addFormRef.current;
     if (!formEl) return false;
@@ -166,6 +174,7 @@ export default function TabunganPage({
     return handleSimpanTarget();
   };
 
+  // Memvalidasi dan mencatat setoran tabungan beserta transfer dari dompet asal
   async function handleSetor(e) {
     e?.preventDefault?.();
     if (saving || !setorItem) return false;
@@ -213,6 +222,7 @@ export default function TabunganPage({
     }
   }
 
+  // Menjalankan validasi native form setor sebelum submit via tombol geser
   const handleSlideSetor = async () => {
     const formEl = setorFormRef.current;
     if (!formEl) return false;
@@ -220,6 +230,7 @@ export default function TabunganPage({
     return handleSetor();
   };
 
+  // Menghapus target tabungan (dipindah ke Riwayat Hapus) setelah konfirmasi
   async function handleHapus(item) {
     if (!item?.id || deletingId) return;
     if (!confirm(`Hapus target tabungan "${item.nama}"?`)) return;

@@ -15,9 +15,11 @@ const formatSumberLabel = (raw) => {
   return raw || 'Lainnya';
 };
 
+// Mengambil ID unik item trash dari berbagai kemungkinan nama properti backend
 const getItemId = (item) =>
   item?.ID_Hapus || item?.id_hapus || item?.id || item?.idTrash || '';
 
+// Mengambil label ringkas item trash untuk ditampilkan dan pesan konfirmasi
 const getItemLabel = (item, fallback = 'Data Terhapus') =>
   item?.Label_Ringkas ||
   item?.label_ringkas ||
@@ -25,6 +27,10 @@ const getItemLabel = (item, fallback = 'Data Terhapus') =>
   item?.ket ||
   fallback;
 
+/**
+ * Modal Riwayat Hapus (Trash) untuk memfilter, memulihkan, atau menghapus
+ * permanen data yang sebelumnya dihapus (soft delete).
+ */
 export default function TrashModal({
   open,
   onClose,
@@ -38,6 +44,7 @@ export default function TrashModal({
   const [error, setError] = useState('');
   const [filterSumber, setFilterSumber] = useState('Semua');
 
+  // Memuat daftar item terhapus dari server
   async function loadTrash() {
     setLoading(true);
     setError('');
@@ -81,6 +88,7 @@ export default function TrashModal({
 
   if (!open) return null;
 
+  // Memulihkan data terpilih dari Trash ke tabel asalnya
   async function handleRestore(item) {
     const id = getItemId(item);
     const label = getItemLabel(item, id);
@@ -113,6 +121,7 @@ export default function TrashModal({
     }
   }
 
+  // Menghapus item secara permanen dari Riwayat Hapus setelah konfirmasi
   async function handleHapusPermanen(item) {
     const id = getItemId(item);
     const label = getItemLabel(item, id);

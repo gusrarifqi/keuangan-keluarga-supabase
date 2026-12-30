@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
+// Mempersingkat nominal untuk tampilan di sel kalender (mis. 1.5jt, 25rb)
 const formatRingkas = (n) => {
   const num = Number(n) || 0;
   if (num >= 1000000)
@@ -11,6 +13,7 @@ const formatRingkas = (n) => {
   return String(num);
 };
 
+// Mengecek apakah transaksi sudah dibaca oleh aktor aktif
 const isSudahDibaca = (t, aktor) => {
   const sb = t?.statusBaca || {};
   return aktor === 'Istri'
@@ -34,6 +37,10 @@ const NAMA_BULAN = [
 ];
 const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
+/**
+ * Menampilkan kalender bulanan dengan ringkasan pemasukan/pengeluaran per tanggal
+ * dan daftar transaksi untuk tanggal yang dipilih.
+ */
 export default function KalenderTransaksi({
   txList = [],
   aktorAktif = 'Suami',
@@ -73,6 +80,7 @@ export default function KalenderTransaksi({
     return map;
   }, [txList, aktorAktif]);
 
+  // Menggeser tampilan kalender ke bulan sebelumnya atau berikutnya
   const geserBulan = (delta) => {
     const d = new Date(viewYear, viewMonth + delta, 1);
     setViewYear(d.getFullYear());

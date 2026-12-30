@@ -8,6 +8,9 @@ const MENUS = [
   { id: 'kurs', label: 'Kurs', icon: '/icons/kurs.png' },
 ];
 
+/**
+ * Grid menu pintasan utama di beranda untuk membuka sub-halaman fitur.
+ */
 export default function QuickMenu({ onSelect }) {
   return (
     <div className="grid grid-cols-4 gap-x-2 gap-y-3 py-1">

@@ -8,6 +8,9 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
+/**
+ * Mengonversi kode ticker aplikasi menjadi simbol Yahoo Finance (menambahkan `.JK` untuk saham IDX).
+ */
 function toYahooSymbol(ticker: string, pasar: string): string {
   const clean = String(ticker || '').trim().toUpperCase();
   const isIDX =
@@ -17,41 +20,67 @@ function toYahooSymbol(ticker: string, pasar: string): string {
   return isIDX ? `${base}.JK` : base;
 }
 
+/**
+ * Mengambil harga terakhir dan persentase perubahan harian sebuah simbol dari Yahoo Finance
+ * dengan fallback dari `query1` ke `query2` serta mengembalikan alasan gagal bila ada.
+ */
 async function fetchYahooQuote(
   symbol: string,
-): Promise<{ price: number; changePct: number } | null> {
-  if (!symbol) return null;
-  try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+): Promise<{
+  quote: { price: number; changePct: number } | null;
+  error?: string;
+}> {
+  if (!symbol) return { quote: null, error: 'Simbol kosong' };
+
+  const endpoints = [
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
       symbol,
-    )}?interval=1d&range=2d`;
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; KeuanganKeluarga/1.0)',
-        Accept: 'application/json',
-      },
-    });
-    if (!res.ok) return null;
+    )}?interval=1d&range=2d`,
+    `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+      symbol,
+    )}?interval=1m&range=1d`,
+  ];
 
-    const json = await res.json();
-    const meta = json?.chart?.result?.[0]?.meta;
-    const price = Number(meta?.regularMarketPrice);
-    if (!Number.isFinite(price) || price <= 0) return null;
+  let lastErr = 'Tidak ada data';
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; KeuanganKeluarga/1.0)',
+          Accept: 'application/json',
+        },
+      });
+      if (!res.ok) {
+        lastErr = `HTTP ${res.status}`;
+        continue;
+      }
 
-    const prevClose = Number(
-      meta?.chartPreviousClose ?? meta?.previousClose ?? price,
-    );
-    const changePct =
-      Number.isFinite(prevClose) && prevClose > 0
-        ? Number((((price - prevClose) / prevClose) * 100).toFixed(2))
-        : 0;
+      const json = await res.json();
+      const meta = json?.chart?.result?.[0]?.meta;
+      const price = Number(meta?.regularMarketPrice);
+      if (!Number.isFinite(price) || price <= 0) {
+        lastErr = 'regularMarketPrice kosong/invalid';
+        continue;
+      }
 
-    return { price, changePct };
-  } catch {
-    return null;
+      const prevClose = Number(
+        meta?.chartPreviousClose ?? meta?.previousClose ?? price,
+      );
+      const changePct =
+        Number.isFinite(prevClose) && prevClose > 0
+          ? Number((((price - prevClose) / prevClose) * 100).toFixed(2))
+          : 0;
+
+      return { quote: { price, changePct } };
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : String(err);
+    }
   }
+
+  return { quote: null, error: lastErr };
 }
 
+// Handler utama Edge Function: memperbarui kurs USD, harga saham portofolio, dan snapshot harian riwayat_saham
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -113,7 +142,8 @@ serve(async (req) => {
       .maybeSingle();
 
     let kursUSD = Number(settings?.kurs_usd_idr) || 16000;
-    const fxQuote = await fetchYahooQuote('IDR=X');
+    const fxRes = await fetchYahooQuote('IDR=X');
+    const fxQuote = fxRes.quote;
     if (fxQuote?.price && fxQuote.price > 10000) {
       kursUSD = Math.round(fxQuote.price * 100) / 100;
       const { error: fxErr } = await admin
@@ -162,15 +192,23 @@ serve(async (req) => {
       ),
     );
     const quoteMap = new Map<string, { price: number; changePct: number }>();
+    const failedQuotes: Array<{ symbol: string; reason: string }> = [];
 
     await Promise.all(
       uniqueSymbols.map(async (sym) => {
-        const q = await fetchYahooQuote(sym);
-        if (q) quoteMap.set(sym, q);
+        const res = await fetchYahooQuote(sym);
+        if (res.quote) {
+          quoteMap.set(sym, res.quote);
+        } else {
+          failedQuotes.push({ symbol: sym, reason: res.error || 'Gagal fetch' });
+          console.warn(`[sync-saham] gagal fetch ${sym}:`, res.error);
+        }
       }),
     );
 
     let updatedCount = 0;
+    let failedUpdates = 0;
+    const updateErrors: string[] = [];
     let totalModalIDR = 0;
     let totalNilaiIDR = 0;
 
@@ -193,17 +231,58 @@ serve(async (req) => {
       totalModalIDR += modalIdr;
       totalNilaiIDR += nilaiIdr;
 
-      const { error: updErr } = await admin
-        .from('portofolio_saham')
-        .update({
-          harga_sekarang: hargaSkrg,
-          perubahan_persen: perubahan,
-          nilai_idr: Math.round(nilaiIdr),
-          profil_loss_idr: Math.round(plIdr),
-        })
-        .eq('id', p.id);
+      const updatePayload = {
+        harga_sekarang: hargaSkrg,
+        perubahan_persen: perubahan,
+        nilai_idr: Math.round(nilaiIdr),
+        profil_loss_idr: Math.round(plIdr),
+      };
 
-      if (!updErr && q) updatedCount += 1;
+      let updQuery = admin.from('portofolio_saham').update(updatePayload);
+      if (p.id !== undefined && p.id !== null && String(p.id) !== '') {
+        updQuery = updQuery.eq('id', p.id);
+      } else {
+        updQuery = updQuery
+          .eq('family_id', familyId)
+          .eq('ticker', p.ticker)
+          .eq('sekuritas', p.sekuritas)
+          .eq('pemilik', p.pemilik);
+      }
+
+      const { error: updErr } = await updQuery;
+
+      if (updErr) {
+        failedUpdates += 1;
+        const msg = `${p.ticker}: ${updErr.message}`;
+        updateErrors.push(msg);
+        console.error(`[sync-saham] gagal update ${msg}`);
+      } else if (q) {
+        updatedCount += 1;
+      }
+    }
+
+    if (positions.length > 0 && updatedCount === 0) {
+      const detail =
+        updateErrors.length > 0
+          ? `Gagal update DB portofolio_saham: ${updateErrors[0]}`
+          : failedQuotes.length > 0
+            ? `Gagal ambil harga Yahoo Finance (${failedQuotes[0].symbol}: ${failedQuotes[0].reason})`
+            : 'Tidak ada posisi saham aktif (qty > 0) yang diperbarui.';
+      return new Response(
+        JSON.stringify({
+          error: detail,
+          updatedCount,
+          failedUpdates,
+          totalSymbols: uniqueSymbols.length,
+          fetchedQuotesCount: quoteMap.size,
+          failedQuotes,
+          updateErrors,
+        }),
+        {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        },
+      );
     }
 
     // 3. Catat snapshot harian ke riwayat_saham (WIB / Asia/Jakarta)
@@ -240,7 +319,7 @@ serve(async (req) => {
       .maybeSingle();
 
     if (todaySnap?.id) {
-      await admin
+      const { error: snapUpdErr } = await admin
         .from('riwayat_saham')
         .update({
           sesi: 'CLOSE',
@@ -250,8 +329,11 @@ serve(async (req) => {
           perubahan_hari_ini_persen: dailyPct,
         })
         .eq('id', todaySnap.id);
+      if (snapUpdErr) {
+        console.warn('[sync-saham] gagal update riwayat_saham:', snapUpdErr.message);
+      }
     } else {
-      await admin.from('riwayat_saham').insert({
+      const { error: snapInsErr } = await admin.from('riwayat_saham').insert({
         family_id: familyId,
         tanggal: todayWib,
         sesi: 'CLOSE',
@@ -260,15 +342,23 @@ serve(async (req) => {
         floating_pl_idr: Math.round(floatingPL),
         perubahan_hari_ini_persen: dailyPct,
       });
+      if (snapInsErr) {
+        console.warn('[sync-saham] gagal insert riwayat_saham:', snapInsErr.message);
+      }
     }
 
     return new Response(
       JSON.stringify({
         ok: true,
         updatedCount,
+        failedUpdates,
         totalSymbols: uniqueSymbols.length,
+        fetchedQuotesCount: quoteMap.size,
+        failedQuotes,
+        updateErrors,
         kursUSD,
         tanggal: todayWib,
+        updatedAt: new Date().toISOString(),
         totalNilaiIDR: Math.round(totalNilaiIDR),
         floatingPL: Math.round(floatingPL),
       }),

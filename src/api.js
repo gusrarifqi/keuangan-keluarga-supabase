@@ -11,8 +11,12 @@ let cachedFamilyName = null;
 let cachedUserId = null;
 let inFlightFamilyPromise = null;
 
+// Nilai kurs USD/IDR default jika pengaturan di database belum tersedia
 export const DEFAULT_KURS_USD = 18423.9;
 
+/**
+ * Menghapus cache family_id/user di memori (dipanggil saat logout atau ganti akun).
+ */
 export function clearSupabaseFamilyCache() {
   cachedFamilyId = null;
   cachedFamilyName = null;
@@ -20,6 +24,10 @@ export function clearSupabaseFamilyCache() {
   inFlightFamilyPromise = null;
 }
 
+/**
+ * Memperbarui metadata profil user (nama, mode pribadi/keluarga) di Supabase Auth
+ * sekaligus menyinkronkan nama keluarga ke tabel `families`.
+ */
 export async function updateUserProfile({ displayName, accountType, familyName }) {
   if (!supabase) throw new Error('Supabase client belum terkonfigurasi.');
 
@@ -58,6 +66,10 @@ export async function updateUserProfile({ displayName, accountType, familyName }
   return { user: userRes?.user || null, familyName: dbFamilyName };
 }
 
+/**
+ * Mengambil `family_id` milik user yang sedang login dengan cache memori
+ * dan deduplikasi request yang berjalan bersamaan.
+ */
 async function getFamilyId() {
   if (!supabase) throw new Error('Supabase client belum terkonfigurasi.');
 
@@ -104,15 +116,24 @@ async function getFamilyId() {
   return inFlightFamilyPromise;
 }
 
+/**
+ * Mengembalikan periode bulan saat ini dalam format YYYY-MM.
+ */
 function getCurrentYm() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
+/**
+ * Mengembalikan tanggal hari ini dalam format ISO (YYYY-MM-DD).
+ */
 function getCurrentDateIso() {
   return new Date().toISOString().slice(0, 10);
 }
 
+/**
+ * Mengembalikan tanggal & jam saat ini dalam format "YYYY-MM-DD HH:mm".
+ */
 function getCurrentDateTimeStr() {
   const now = new Date();
   const y = now.getFullYear();
@@ -123,6 +144,9 @@ function getCurrentDateTimeStr() {
   return `${y}-${m}-${d} ${hh}:${mm}`;
 }
 
+/**
+ * Menggeser periode bulan (YYYY-MM) maju/mundur sebanyak `deltaMonths`.
+ */
 function shiftYm(ym, deltaMonths) {
   const match = String(ym || '').match(/^(\d{4})-(\d{2})$/);
   if (!match) return ym;
@@ -130,6 +154,9 @@ function shiftYm(ym, deltaMonths) {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
 }
 
+/**
+ * Menyesuaikan saldo akhir dompet berdasarkan selisih nominal (positif/negatif).
+ */
 async function adjustWalletBalance(familyId, kode, delta) {
   if (!kode || !delta) return;
   const normKode = String(kode).trim().toLowerCase();
@@ -152,6 +179,9 @@ async function adjustWalletBalance(familyId, kode, delta) {
   }
 }
 
+/**
+ * Menghitung total pengeluaran per bulan (YYYY-MM) tanpa memasukkan transaksi transfer.
+ */
 function buildPengeluaranPerBulan(txList) {
   return txList.reduce((acc, tx) => {
     const idUpper = String(tx.id || '').toUpperCase();
@@ -168,6 +198,10 @@ function buildPengeluaranPerBulan(txList) {
   }, {});
 }
 
+/**
+ * Mengelompokkan snapshot nilai saham harian menjadi ringkasan 8 minggu terakhir
+ * beserta selisih per harinya.
+ */
 function buildRiwayatSahamMingguan(rows) {
   const mapHarian = {};
   for (const r of rows || []) {
@@ -216,6 +250,10 @@ function buildRiwayatSahamMingguan(rows) {
   return Object.values(mingguanMap).slice(-8);
 }
 
+/**
+ * Mengambil dan membentuk seluruh data dashboard (dompet, transaksi, cicilan, saham,
+ * perhiasan, dan kurs USD) dari Supabase secara paralel.
+ */
 async function fetchDashboardSupabase(familyId) {
   const [
     dompetRes,
@@ -463,6 +501,37 @@ async function fetchDashboardSupabase(familyId) {
   };
 }
 
+/**
+ * Mengekstrak kode status HTTP dan pesan detail dari error Supabase Edge Function.
+ */
+async function extractEdgeFunctionError(error) {
+  let detail = '';
+  let status = 0;
+  if (error.context && typeof error.context.text === 'function') {
+    status = error.context.status || 0;
+    try {
+      const rawText = await error.context.text();
+      try {
+        const errBody = JSON.parse(rawText);
+        const rawDetail = errBody?.error || errBody?.message || '';
+        detail =
+          typeof rawDetail === 'string'
+            ? rawDetail
+            : rawDetail?.message || JSON.stringify(rawDetail);
+      } catch {
+        detail = rawText.slice(0, 200);
+      }
+    } catch {
+      // abaikan jika body error gagal dibaca
+    }
+  }
+  return { detail, status };
+}
+
+/**
+ * Mengambil data berdasarkan nama `action` (dashboard, tagihan, budget, tabungan,
+ * trash/riwayatHapus, atau kurs) dari Supabase atau fallback Google Apps Script.
+ */
 export async function apiGet(action) {
   if (!isSupabaseEnabled) {
     const res = await fetch(`${GAS_URL}?action=${encodeURIComponent(action)}`);
@@ -629,6 +698,10 @@ export async function apiGet(action) {
   return null;
 }
 
+/**
+ * Menjalankan operasi tulis (simpan, update, hapus, restore, bayar, scan struk,
+ * sync saham) berdasarkan nama `action` ke Supabase atau fallback Google Apps Script.
+ */
 export async function apiPost(action, payload = {}) {
   if (!isSupabaseEnabled) {
     const res = await fetch(GAS_URL, {
@@ -1156,48 +1229,6 @@ export async function apiPost(action, payload = {}) {
     return fetchDashboardSupabase(familyId);
   }
 
-  if (action === 'updateSaham') {
-    const pasar = String(payload.pasar || 'IDX').trim().toUpperCase();
-    const rawTicker = String(payload.ticker || '').trim().toUpperCase();
-    const ticker =
-      pasar === 'IDX' && !rawTicker.startsWith('IDX:')
-        ? `IDX:${rawTicker}`
-        : rawTicker;
-    const sekuritas = String(payload.sekuritas || 'AJAIB').trim().toUpperCase();
-    const pemilik = String(payload.pemilik || 'Suami').trim();
-    const qty = Number(payload.qty) || 0;
-    const hargaAvg = Number(payload.hargaAvg ?? payload.harga) || 0;
-    const hargaSkrg = Number(payload.hargaSekarang ?? hargaAvg) || hargaAvg;
-    const mataUang = pasar === 'US' ? 'USD' : 'IDR';
-
-    const { data: settings } = await supabase
-      .from('app_settings')
-      .select('kurs_usd_idr')
-      .eq('family_id', familyId)
-      .maybeSingle();
-    const kurs = mataUang === 'USD' ? Number(settings?.kurs_usd_idr) || 18423.9 : 1;
-
-    const { error } = await supabase.from('portofolio_saham').upsert(
-      {
-        family_id: familyId,
-        ticker,
-        nama: ticker,
-        pasar,
-        mata_uang: mataUang,
-        qty,
-        harga_beli_avg: hargaAvg,
-        harga_sekarang: hargaSkrg,
-        nilai_idr: qty * hargaSkrg * kurs,
-        profil_loss_idr: (hargaSkrg - hargaAvg) * qty * kurs,
-        sekuritas,
-        pemilik,
-              },
-      { onConflict: 'family_id,ticker,sekuritas,pemilik' },
-    );
-    if (error) throw error;
-    return fetchDashboardSupabase(familyId);
-  }
-
   if (action === 'jualSaham') {
     const pasar = String(payload.pasar || 'IDX').trim().toUpperCase();
     const rawTicker = String(payload.ticker || '').trim().toUpperCase();
@@ -1658,26 +1689,7 @@ export async function apiPost(action, payload = {}) {
       body: { familyId },
     });
     if (error) {
-      let detail = '';
-      let status = 0;
-      if (error.context && typeof error.context.text === 'function') {
-        status = error.context.status || 0;
-        try {
-          const rawText = await error.context.text();
-          try {
-            const errBody = JSON.parse(rawText);
-            const rawDetail = errBody?.error || errBody?.message || '';
-            detail =
-              typeof rawDetail === 'string'
-                ? rawDetail
-                : rawDetail?.message || JSON.stringify(rawDetail);
-          } catch {
-            detail = rawText.slice(0, 200);
-          }
-        } catch {
-          // ignore
-        }
-      }
+      const { detail, status } = await extractEdgeFunctionError(error);
       if (status === 404) {
         throw new Error('Edge Function "sync-saham" belum di-deploy di Supabase.');
       }
@@ -1698,26 +1710,7 @@ export async function apiPost(action, payload = {}) {
       },
     });
     if (error) {
-      let detail = '';
-      let status = 0;
-      if (error.context && typeof error.context.text === 'function') {
-        status = error.context.status || 0;
-        try {
-          const rawText = await error.context.text();
-          try {
-            const errBody = JSON.parse(rawText);
-            const rawDetail = errBody?.error || errBody?.message || '';
-            detail =
-              typeof rawDetail === 'string'
-                ? rawDetail
-                : rawDetail?.message || JSON.stringify(rawDetail);
-          } catch {
-            detail = rawText.slice(0, 200);
-          }
-        } catch {
-          // ignore body read failure
-        }
-      }
+      const { detail, status } = await extractEdgeFunctionError(error);
       if (status === 404) {
         throw new Error(
           'Edge Function "scan-struk" belum di-deploy di Supabase.',
@@ -1760,6 +1753,10 @@ export async function apiPost(action, payload = {}) {
   throw new Error(`Action "${action}" belum dipetakan di adapter Supabase.`);
 }
 
+/**
+ * Mengambil seluruh tabel data keluarga dari Supabase secara paralel untuk kebutuhan
+ * backup ke file Excel.
+ */
 export async function exportAllTablesForBackup() {
   if (!isSupabaseEnabled || !supabase) {
     throw new Error('Backup Excel hanya tersedia saat terhubung ke Supabase.');

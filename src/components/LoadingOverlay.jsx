@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
+/**
+ * Overlay loading layar penuh dengan progress bar halus selama sinkronisasi data.
+ */
 export default function LoadingOverlay({
   open,
   label = 'Memproses...',

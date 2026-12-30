@@ -7,6 +7,9 @@ const JSDELIVR_PNG_4X = 'https://cdn.jsdelivr.net/npm/idn-finlogos@2/dist/png';
 const IDN_LIB_BASE =
   'https://cdn.jsdelivr.net/gh/Adekabang/indonesia-logo-library@main';
 
+/**
+ * Membangun daftar URL fallback logo (SVG/PNG dari beberapa CDN) berdasarkan slug & path.
+ */
 function buildAutoLogos({ slugs = [], libPaths = [] }) {
   const urls = [];
   for (const slug of slugs) {
@@ -24,7 +27,8 @@ function buildAutoLogos({ slugs = [], libPaths = [] }) {
   return urls;
 }
 
-export const BRAND_STYLES = [
+// Preset warna gradasi & referensi logo untuk bank, e-wallet, dan sekuritas populer
+const BRAND_STYLES = [
   {
     match: /(bri|britama)/i,
     short: 'BRI',
@@ -231,6 +235,7 @@ const FALLBACK_THEMES = [
   'from-[#5A4326] via-[#8A6538] to-[#B5894E]',
 ];
 
+// Menghasilkan nilai hash deterministik untuk memilih tema warna fallback
 function hashText(str = '') {
   let h = 0;
   for (let i = 0; i < str.length; i += 1) {
@@ -239,6 +244,10 @@ function hashText(str = '') {
   return h;
 }
 
+/**
+ * Menentukan tema gradasi, badge singkat, dan kandidat logo otomatis
+ * berdasarkan kode atau nama dompet.
+ */
 export function resolveWalletTheme(item) {
   const kode = String(item?._kode ?? item?.kode ?? '')
     .trim()
@@ -272,6 +281,10 @@ export function resolveWalletTheme(item) {
   };
 }
 
+/**
+ * Menampilkan logo bank/e-wallet/sekuritas dengan mekanisme fallback berurutan
+ * ke beberapa URL CDN lalu ikon generik jika semua gagal dimuat.
+ */
 export default function WalletLogo({
   item,
   jenis = 'Bank',

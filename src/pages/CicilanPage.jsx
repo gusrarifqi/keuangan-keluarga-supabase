@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import SlideToSaveButton from '../components/SlideToSaveButton';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
 const BULAN_SHORT = [
@@ -30,8 +31,10 @@ const BULAN_SHORT = [
   'Des',
 ];
 
+// Mengambil nominal cicilan per bulan dari properti yang tersedia
 const getNominalBulanan = (c) => Number(c?.perBulan ?? c?.cicilanPerBulan) || 0;
 
+// Mengekstrak tahun & indeks bulan mulai cicilan (fallback ke bulan berjalan)
 const parseStartYm = (item) => {
   const raw = String(
     item?.tanggalMulai ||
@@ -48,6 +51,7 @@ const parseStartYm = (item) => {
   return { year: now.getFullYear(), monthIndex: now.getMonth() };
 };
 
+// Membangun daftar chip jadwal tenor beserta status lunas/bulan berjalan
 const buildScheduleChips = (item) => {
   const tenor = Math.max(0, Number(item?.tenor) || 0);
   if (!tenor) return [];
@@ -82,6 +86,7 @@ const buildScheduleChips = (item) => {
   return chips;
 };
 
+// Menentukan dompet default saat membuka modal pembayaran cicilan
 const getSuggestedWallet = (c, dompetList = []) => {
   const kode = String(
     c?.dompetWajib || c?.dompetDefault || c?.dompet || '',
@@ -103,6 +108,10 @@ const INITIAL_FORM = {
   pemilik: 'Berdua',
 };
 
+/**
+ * Halaman pengelolaan cicilan & utang: ringkasan sisa utang, jadwal termin,
+ * tambah/hapus cicilan, serta fitur bayar normal & bom bayar beberapa bulan.
+ */
 export default function CicilanPage({
   cicilan,
   dompetList = [],
@@ -163,6 +172,7 @@ export default function CicilanPage({
     return Math.max(1, tenor - terbayar);
   }, [payingItem]);
 
+  // Membuka modal tambah cicilan dengan nilai awal default
   const openAddModal = () => {
     setForm({
       ...INITIAL_FORM,
@@ -172,6 +182,7 @@ export default function CicilanPage({
     setOpenAdd(true);
   };
 
+  // Memvalidasi lalu menyimpan data cicilan baru
   const handleSubmitAdd = async (e) => {
     e?.preventDefault?.();
     if (!onAdd || submittingAdd) return false;
@@ -209,6 +220,7 @@ export default function CicilanPage({
     }
   };
 
+  // Menjalankan validasi native form tambah cicilan sebelum submit via tombol geser
   const handleSlideAdd = async () => {
     const formEl = addFormRef.current;
     if (!formEl) return false;
@@ -216,6 +228,7 @@ export default function CicilanPage({
     return handleSubmitAdd();
   };
 
+  // Menghapus cicilan (dipindah ke Riwayat Hapus) setelah konfirmasi
   const handleDeleteClick = async (item) => {
     if (!onDelete || !item?.id || deletingId) return;
     const label = item.nama || item.judul || 'Cicilan';
@@ -234,6 +247,7 @@ export default function CicilanPage({
     }
   };
 
+  // Membuka modal pembayaran cicilan dan menyiapkan periode & nominal default
   const openPayModal = (c) => {
     const chips = buildScheduleChips(c);
     const nextUnpaid = chips.find((ch) => !ch.isPaid);
@@ -249,6 +263,7 @@ export default function CicilanPage({
     setPayPeriode(nextUnpaid?.ym || nowYm);
   };
 
+  // Memperbarui jumlah bulan yang dibayar (bom bayar) dan menghitung ulang total nominal
   const handleChangeJumlahBulan = (nextCount) => {
     const clamped = Math.min(
       maxBulanBayar,
@@ -270,6 +285,7 @@ export default function CicilanPage({
   const saldoKurang =
     selectedDompetObj && nominalNum > Number(selectedDompetObj.saldo || 0);
 
+  // Memvalidasi dan mengirim pembayaran cicilan ke server
   const handleConfirmPay = async (e) => {
     e?.preventDefault?.();
     if (!payingItem || !onPay || submittingPay) return false;
@@ -302,6 +318,7 @@ export default function CicilanPage({
     }
   };
 
+  // Menjalankan validasi native form bayar cicilan sebelum submit via tombol geser
   const handleSlidePay = async () => {
     const formEl = payFormRef.current;
     if (!formEl) return false;
@@ -309,6 +326,7 @@ export default function CicilanPage({
     return handleConfirmPay();
   };
 
+  // Membuka atau menutup rincian jadwal termin pada kartu cicilan tertentu
   const toggleExpand = (key, defaultOpen) => {
     setExpanded((prev) => ({
       ...prev,

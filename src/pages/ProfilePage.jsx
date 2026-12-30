@@ -15,8 +15,13 @@ import {
 } from 'lucide-react';
 import { downloadBackupExcel } from '../utils/exportExcel';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
+/**
+ * Halaman profil pengguna & ringkasan kekayaan: edit data user/mode keluarga,
+ * pantau saldo/saham/perhiasan, export backup Excel (.xlsx), dan logout.
+ */
 export default function ProfilePage({
   dashboard,
   onRefresh,
@@ -57,6 +62,7 @@ export default function ProfilePage({
     userProfile?.familyName,
   ]);
 
+  // Memvalidasi dan menyimpan perubahan profil user (nama, mode akun, nama keluarga)
   async function handleSave(e) {
     e.preventDefault();
     const cleanName = displayName.trim();

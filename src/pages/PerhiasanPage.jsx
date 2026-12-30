@@ -10,6 +10,7 @@ import {
 import { apiPost } from '../api';
 import SlideToSaveButton from '../components/SlideToSaveButton';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
 const INITIAL_FORM = {
@@ -22,6 +23,10 @@ const INITIAL_FORM = {
   pemilik: 'Istri',
 };
 
+/**
+ * Halaman aset perhiasan & emas: menampilkan daftar item, total nilai beli,
+ * serta modal tambah, edit, dan hapus ke Riwayat Hapus.
+ */
 export default function PerhiasanPage({
   perhiasan,
   onBack,
@@ -42,6 +47,7 @@ export default function PerhiasanPage({
 
   const isEditing = Boolean(form.id);
 
+  // Membuka modal tambah aset perhiasan/emas baru
   const openAddModal = () => {
     setForm({
       ...INITIAL_FORM,
@@ -50,6 +56,7 @@ export default function PerhiasanPage({
     setOpenModal(true);
   };
 
+  // Membuka modal edit dengan data item perhiasan yang dipilih
   const openEditModal = (item) => {
     setForm({
       id: item.id || '',
@@ -63,6 +70,7 @@ export default function PerhiasanPage({
     setOpenModal(true);
   };
 
+  // Memvalidasi lalu menyimpan data perhiasan baru atau hasil edit
   const handleSubmit = async (e) => {
     e?.preventDefault();
     if (submitting) return false;
@@ -118,6 +126,7 @@ export default function PerhiasanPage({
     }
   };
 
+  // Menjalankan validasi native form sebelum submit via tombol geser
   const handleSlideConfirm = async () => {
     const formEl = formRef.current;
     if (!formEl) return false;
@@ -125,6 +134,7 @@ export default function PerhiasanPage({
     return handleSubmit();
   };
 
+  // Menghapus item perhiasan (dipindah ke Trash) setelah konfirmasi
   const handleDelete = async (item) => {
     if (!item?.id || deletingId) return;
     const ok = confirm(

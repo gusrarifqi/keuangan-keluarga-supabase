@@ -13,8 +13,10 @@ const PALETTE = [
   '#A38A6F',
 ];
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
+// Mengubah format YYYY-MM menjadi label bulan singkat (mis. "Des 2026")
 const formatBulanLabel = (ym) => {
   if (!ym || !ym.includes('-')) return ym || 'Semua';
   const bulan = [
@@ -35,6 +37,9 @@ const formatBulanLabel = (ym) => {
   return `${bulan[(m - 1) % 12]} ${y}`;
 };
 
+/**
+ * Progress bar horizontal dengan animasi lebar saat komponen muncul atau nilai berubah.
+ */
 function AnimatedBar({ pct, color, delayMs = 0 }) {
   const [width, setWidth] = useState(0);
 
@@ -59,6 +64,10 @@ function AnimatedBar({ pct, color, delayMs = 0 }) {
   );
 }
 
+/**
+ * Menampilkan grafik donut dan daftar persentase pengeluaran per kategori
+ * yang dapat difilter berdasarkan bulan.
+ */
 export default function KategoriChart({
   txList = [],
   initialBulan = '',

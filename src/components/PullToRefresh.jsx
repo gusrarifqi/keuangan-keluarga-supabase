@@ -4,6 +4,9 @@ import { RefreshCw } from 'lucide-react';
 const THRESHOLD = 64;
 const MAX_PULL = 92;
 
+/**
+ * Pembungkus gesture tarik-untuk-muat-ulang (pull-to-refresh) ala mobile native.
+ */
 export default function PullToRefresh({
   onRefresh,
   disabled = false,

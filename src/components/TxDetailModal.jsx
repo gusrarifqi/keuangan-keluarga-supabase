@@ -11,8 +11,13 @@ import {
   Loader2,
 } from 'lucide-react';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
+/**
+ * Menormalkan berbagai format rincian item belanja (JSON string/object/array)
+ * menjadi array seragam `{ id, nama, qty, harga, subtotal }`.
+ */
 function normalizeItems(raw) {
   let list = raw;
   if (typeof raw === 'string' && raw.trim()) {
@@ -59,6 +64,10 @@ function normalizeItems(raw) {
     .filter((it) => it.nama);
 }
 
+/**
+ * Modal detail transaksi yang menampilkan metadata, rincian item belanja,
+ * selisih diskon/biaya tambahan, serta tombol Edit dan Hapus.
+ */
 export default function TxDetailModal({
   tx,
   deletingTxId,

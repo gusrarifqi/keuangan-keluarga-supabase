@@ -16,8 +16,10 @@ import {
 } from 'lucide-react';
 import TxDetailModal from '../components/TxDetailModal';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
+// Mengubah tanggal ISO (YYYY-MM-DD) menjadi format lengkap (mis. "Senin, 28 Des 2026")
 const formatTanggalLabel = (iso) => {
   if (!iso) return 'Tanpa Tanggal';
   const clean = String(iso).slice(0, 10);
@@ -42,6 +44,7 @@ const formatTanggalLabel = (iso) => {
   return `${hari[dt.getDay()]}, ${d} ${bulan[m - 1]} ${y}`;
 };
 
+// Mengubah format YYYY-MM menjadi label singkat opsi filter bulan
 const formatBulanOption = (ym) => {
   if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym;
   const bulan = [
@@ -71,6 +74,7 @@ const parseDateInput = (val) => {
   return '';
 };
 
+// Menghitung jumlah rincian item belanja yang terlampir pada transaksi
 const countTxItems = (t) => {
   if (!t) return 0;
   const raw =
@@ -95,6 +99,7 @@ const countTxItems = (t) => {
   return Array.isArray(list) ? list.length : 0;
 };
 
+// Mengecek apakah transaksi sudah ditandai dibaca oleh aktor aktif
 const isSudahDibaca = (t, aktor) => {
   const sb = t?.statusBaca || {};
   return aktor === 'Istri'
@@ -109,6 +114,10 @@ const QUICK_TYPES = [
   { id: 'TRANSFER', label: 'Transfer' },
 ];
 
+/**
+ * Halaman riwayat transaksi dengan pencarian, filter multi-kriteria,
+ * ringkasan arus kas bersih, pengelompokan accordion per hari, dan aksi baca semua.
+ */
 export default function TransaksiPage({
   txList = [],
   dompetList = [],
@@ -143,6 +152,7 @@ export default function TransaksiPage({
     return Array.from(set).sort((a, b) => (a < b ? 1 : -1));
   }, [txList]);
 
+  // Mereset seluruh input pencarian dan filter transaksi ke kondisi awal
   const resetFilter = () => {
     setFSearch('');
     setFAktor('');
@@ -246,15 +256,18 @@ export default function TransaksiPage({
     return Object.values(map).sort((a, b) => (a.date < b.date ? 1 : -1));
   }, [filtered, limit]);
 
+  // Membuka atau menutup daftar transaksi pada tanggal tertentu
   const toggleDate = (dateKey) => {
     setClosedDates((prev) => ({ ...prev, [dateKey]: !prev[dateKey] }));
   };
 
+  // Membuka modal detail transaksi lewat callback parent atau state lokal
   const openDetail = (t) => {
     if (onSelectTx) onSelectTx(t);
     else setSelectedTx(t);
   };
 
+  // Menandai seluruh transaksi belum terbaca yang sedang tampil sebagai sudah dibaca
   const handleBacaSemua = async () => {
     if (!onMarkAllRead || unreadFilteredIds.length === 0 || markingAll) return;
     setMarkingAll(true);

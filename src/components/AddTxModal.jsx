@@ -19,6 +19,10 @@ const KATEGORI_KELUAR = [
 
 const KATEGORI_MASUK = ['Otomatis', 'Pemasukan', 'Gaji', 'Bonus', 'Lain-lain'];
 
+/**
+ * Modal form untuk menambah transaksi baru (Keluar/Masuk/Transfer),
+ * mengedit transaksi, atau mengisi otomatis dari hasil scan struk.
+ */
 export default function AddTxModal({
   open,
   onClose,
@@ -96,25 +100,30 @@ export default function AddTxModal({
 
   if (!open) return null;
 
+  // Menambahkan baris rincian item belanja baru
   const tambahItem = () => {
     setItems((prev) => [...prev, { nama: '', harga: '' }]);
   };
 
+  // Memperbarui field (nama/harga) pada baris item belanja tertentu
   const ubahItem = (idx, field, val) => {
     setItems((prev) =>
       prev.map((it, i) => (i === idx ? { ...it, [field]: val } : it)),
     );
   };
 
+  // Menghapus baris item belanja berdasarkan indeks
   const hapusItem = (idx) => {
     setItems((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  // Menjumlahkan harga seluruh item belanja ke kolom nominal utama
   const hitungTotalDariItem = () => {
     const sum = items.reduce((s, it) => s + (Number(it.harga) || 0), 0);
     if (sum > 0) setNominal(String(sum));
   };
 
+  // Memvalidasi lalu mengirim payload transaksi ke handler `onSubmit`
   async function handleSubmit(e) {
     e?.preventDefault();
     const nomNum = Number(nominal);
@@ -162,6 +171,7 @@ export default function AddTxModal({
     }
   }
 
+  // Memvalidasi form native sebelum menjalankan submit dari tombol geser
   const handleSlideConfirm = async () => {
     const formEl = formRef.current;
     if (!formEl) return false;

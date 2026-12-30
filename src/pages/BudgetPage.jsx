@@ -3,6 +3,7 @@ import { ChevronLeft, Plus, Trash2, Pencil, X, PieChart } from 'lucide-react';
 import { apiGet, apiPost } from '../api';
 import SlideToSaveButton from '../components/SlideToSaveButton';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
 const KATEGORI_OPSI = [
@@ -19,6 +20,10 @@ const KATEGORI_OPSI = [
   'Lain-lain',
 ];
 
+/**
+ * Halaman pengelolaan budget bulanan per kategori beserta progres realisasi
+ * pengeluaran bulan berjalan.
+ */
 export default function BudgetPage({
   txList = [],
   bulanKey,
@@ -42,6 +47,7 @@ export default function BudgetPage({
 
   const budgetList = externalList !== undefined ? externalList : internalList;
 
+  // Memperbarui daftar budget lokal dan meneruskannya ke parent bila callback tersedia
   const setBudgetList = (next) => {
     const arr = Array.isArray(next) ? next : [];
     setInternalList(arr);
@@ -106,18 +112,21 @@ export default function BudgetPage({
       ? Math.min(100, Math.round((totalPakai / totalLimit) * 100))
       : 0;
 
+  // Membuka modal tambah budget baru dengan form kosong
   function openAddModal() {
     setIsEditing(false);
     setForm({ kategori: KATEGORI_OPSI[0], limit: '' });
     setOpenModal(true);
   }
 
+  // Membuka modal edit untuk kategori budget yang dipilih
   function handleEdit(b) {
     setIsEditing(true);
     setForm({ kategori: b.kategori, limit: String(Number(b.limit) || '') });
     setOpenModal(true);
   }
 
+  // Menyimpan atau memperbarui batas budget kategori
   async function handleSimpan(e) {
     e?.preventDefault();
     if (saving) return false;
@@ -148,6 +157,7 @@ export default function BudgetPage({
     }
   }
 
+  // Menghapus batas budget untuk kategori tertentu setelah konfirmasi
   async function handleHapus(kategori) {
     if (!kategori || deletingKat) return;
     if (!confirm(`Hapus budget untuk "${kategori}"?`)) return;

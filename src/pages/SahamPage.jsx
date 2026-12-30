@@ -22,30 +22,61 @@ import { apiPost } from '../api';
 import SahamAlokasiCard from '../components/SahamAlokasiCard';
 import SlideToSaveButton from '../components/SlideToSaveButton';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
+// Memformat waktu sinkronisasi terakhir ke format lokal WIB
+const formatWaktuSync = (iso) => {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  const tgl = dt.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    timeZone: 'Asia/Jakarta',
+  });
+  const jam = dt.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Asia/Jakarta',
+  });
+  return `${tgl}, ${jam} WIB`;
+};
+
+/**
+ * Halaman portofolio saham IDX & US: ringkasan P/L, grafik alokasi & tren mingguan,
+ * sinkronisasi harga live, beli/average down, jual sebagian/semua, dan riwayat transaksi.
+ */
 export default function SahamPage({
   saham,
   riwayatSahamMingguan = [],
   logTransaksiSaham = [],
   kursUSD = 16000,
+  syncing: syncingProp,
+  syncMsg: syncMsgProp,
+  lastSyncAt = null,
+  onSync,
   onBack,
   onRefreshDashboard,
   onSave,
   onSell,
-  onUpdate,
   onDelete,
 }) {
   const buyFormRef = useRef(null);
   const sellFormRef = useRef(null);
+  const localSyncTimerRef = useRef(null);
 
   const s = saham || { list: [], totalModal: 0, totalPL: 0, totalNilai: 0 };
   const [selectedWeek, setSelectedWeek] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [syncMsg, setSyncMsg] = useState(null);
+  const [localSyncing, setLocalSyncing] = useState(false);
+  const [localSyncMsg, setLocalSyncMsg] = useState(null);
   const [deletingKey, setDeletingKey] = useState(null);
+
+  const syncing = onSync ? Boolean(syncingProp) : localSyncing;
+  const syncMsg = onSync ? syncMsgProp : localSyncMsg;
 
   // Modal Jual Saham
   const [sellItem, setSellItem] = useState(null);
@@ -85,31 +116,61 @@ export default function SahamPage({
     return p !== 'suami' && p !== 'istri';
   });
 
+  // Menyinkronkan harga saham live melalui Edge Function `sync-saham`
   async function handleSyncSaham() {
     if (syncing) return;
-    setSyncing(true);
-    setSyncMsg(null);
+    if (onSync) {
+      await onSync();
+      return;
+    }
+    if (localSyncTimerRef.current) {
+      clearTimeout(localSyncTimerRef.current);
+      localSyncTimerRef.current = null;
+    }
+    setLocalSyncing(true);
+    setLocalSyncMsg(null);
     try {
       const res = await apiPost('syncHargaSaham');
       if (res?.dashboard && onRefreshDashboard) {
         onRefreshDashboard(res.dashboard);
       }
-      const count = res?.sync?.updatedCount ?? 0;
-      setSyncMsg({
-        ok: true,
-        text: `Harga saham diperbarui (${count} posisi)`,
-      });
-      setTimeout(() => setSyncMsg(null), 2800);
+      const count = Number(res?.sync?.updatedCount ?? 0);
+      const totalSymbols = Number(res?.sync?.totalSymbols ?? 0);
+      if ((totalSymbols > 0 || (s.list || []).length > 0) && count === 0) {
+        const detail =
+          res?.sync?.updateErrors?.[0] ||
+          (res?.sync?.failedQuotes?.[0]
+            ? `${res.sync.failedQuotes[0].symbol}: ${res.sync.failedQuotes[0].reason}`
+            : '') ||
+          res?.sync?.message ||
+          '';
+        setLocalSyncMsg({
+          ok: false,
+          text: detail
+            ? `Harga saham belum berubah (${detail})`
+            : 'Harga saham belum berubah (0 posisi terupdate). Redeploy sync-saham untuk melihat detail error.',
+        });
+      } else {
+        setLocalSyncMsg({
+          ok: true,
+          text: `Harga saham diperbarui (${count} posisi)`,
+        });
+        localSyncTimerRef.current = setTimeout(
+          () => setLocalSyncMsg(null),
+          3500,
+        );
+      }
     } catch (err) {
-      setSyncMsg({
+      setLocalSyncMsg({
         ok: false,
         text: err?.message || 'Gagal memperbarui harga saham.',
       });
     } finally {
-      setSyncing(false);
+      setLocalSyncing(false);
     }
   }
 
+  // Membuka modal jual saham dan mengisi qty serta harga default dari posisi terpilih
   function openSellModal(item) {
     setSellItem(item);
     setSellForm({
@@ -118,6 +179,7 @@ export default function SahamPage({
     });
   }
 
+  // Memvalidasi dan menyimpan transaksi beli / average down saham
   async function handleSimpan(e) {
     e?.preventDefault?.();
     if (saving) return false;
@@ -156,6 +218,7 @@ export default function SahamPage({
     }
   }
 
+  // Menjalankan validasi native form beli saham sebelum submit via tombol geser
   const handleSlideBuy = async () => {
     const formEl = buyFormRef.current;
     if (!formEl) return false;
@@ -163,6 +226,7 @@ export default function SahamPage({
     return handleSimpan();
   };
 
+  // Memvalidasi dan memproses penjualan saham (sebagian atau seluruhnya)
   async function handleJualSubmit(e) {
     e?.preventDefault?.();
     if (!sellItem || selling) return false;
@@ -206,6 +270,7 @@ export default function SahamPage({
     }
   }
 
+  // Menjalankan validasi native form jual saham sebelum submit via tombol geser
   const handleSlideSell = async () => {
     const formEl = sellFormRef.current;
     if (!formEl) return false;
@@ -213,6 +278,7 @@ export default function SahamPage({
     return handleJualSubmit();
   };
 
+  // Menghapus posisi saham (dipindah ke Riwayat Hapus) setelah konfirmasi
   async function handleHapus(item) {
     const pemilik = item.pemilik || 'Suami';
     if (
@@ -249,6 +315,7 @@ export default function SahamPage({
     }
   }
 
+  // Merender satu kartu posisi saham beserta tombol Jual dan Hapus
   const renderCardSaham = (item) => {
     const isUSD = item.mataUang === 'USD';
     const avgVal = Number(item.hargaAvg || 0);
@@ -415,6 +482,19 @@ export default function SahamPage({
             </strong>
           </div>
         </div>
+
+        {(syncing || lastSyncAt) && (
+          <div className="flex items-center gap-1.5 text-[10px] text-[#8A7E75] pt-0.5">
+            {syncing ? (
+              <>
+                <RefreshCw className="w-3 h-3 animate-spin text-[#8C6D56]" />
+                <span>Memperbarui harga saham live...</span>
+              </>
+            ) : (
+              <span>Update live terakhir: {formatWaktuSync(lastSyncAt)}</span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Alokasi Donut + Sparkline + Detail */}

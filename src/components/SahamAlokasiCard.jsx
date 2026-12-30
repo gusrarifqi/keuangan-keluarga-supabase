@@ -7,8 +7,10 @@ import {
   ChevronDown,
 } from 'lucide-react';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
+// Mempersingkat nominal besar menjadi format ringkas (M, jt, rb)
 const rpSingkat = (n) => {
   const num = Number(n) || 0;
   const abs = Math.abs(num);
@@ -26,6 +28,10 @@ const rpSingkat = (n) => {
 
 const PALETTE = ['#8C6D56', '#4F7A5E', '#D98A3C', '#4D7C8A', '#C8AD96'];
 
+/**
+ * Kartu ringkasan portofolio saham: filter pasar (Semua/IDX/US), grafik donut
+ * alokasi emiten, top gainer/loser, serta sparkline tren nilai portofolio.
+ */
 export default function SahamAlokasiCard({
   saham,
   riwayatSahamMingguan = [],
@@ -86,9 +92,6 @@ export default function SahamAlokasiCard({
 
   const { totalNilai, totalModal, segments, topMover, worstMover } =
     useMemo(() => {
-      let nilaiSum = 0;
-      let modalSum = 0;
-
       const mapped = items.map((it) => {
         const isUSD =
           String(it?.mataUang || '').toUpperCase() === 'USD' ||
@@ -106,9 +109,6 @@ export default function SahamAlokasiCard({
             : nilai - modal;
         const pct = modal > 0 ? (pl / modal) * 100 : 0;
 
-        nilaiSum += nilai;
-        modalSum += modal;
-
         const labelTicker =
           String(it?.ticker || '')
             .replace(/^IDX:/i, '')
@@ -116,6 +116,9 @@ export default function SahamAlokasiCard({
 
         return { ticker: labelTicker, nilai, modal, pl, pct };
       });
+
+      const nilaiSum = mapped.reduce((acc, x) => acc + x.nilai, 0);
+      const modalSum = mapped.reduce((acc, x) => acc + x.modal, 0);
 
       const sortedByPL = [...mapped].sort((a, b) => b.pl - a.pl);
       const best = sortedByPL[0] || null;
@@ -152,14 +155,18 @@ export default function SahamAlokasiCard({
   const circumference = 2 * Math.PI * radius;
   const gap = segments.length > 1 ? 6 : 0;
 
-  let accumulatedOffset = 0;
-  const donutSlices = segments.map((seg) => {
+  const donutSlices = segments.reduce((acc, seg) => {
     const ratio = totalNilai > 0 ? seg.nilai / totalNilai : 0;
     const dashLen = Math.max(0, ratio * circumference - gap);
-    const offset = -accumulatedOffset;
-    accumulatedOffset += ratio * circumference;
-    return { ...seg, dashLen, offset };
-  });
+    const prevEnd = acc.length > 0 ? acc[acc.length - 1].endOffset : 0;
+    acc.push({
+      ...seg,
+      dashLen,
+      offset: -prevEnd,
+      endOffset: prevEnd + ratio * circumference,
+    });
+    return acc;
+  }, []);
 
   // Sparkline & detail titik mengikuti filter pasar
   const { sparkPoints, sparkLabels, sparkDelta, sparkEntries } = useMemo(() => {

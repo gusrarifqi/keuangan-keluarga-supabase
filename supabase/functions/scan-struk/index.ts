@@ -18,6 +18,7 @@ const PROMPT = [
   '- Jika nama toko tidak terlihat, isi "Transaksi".',
 ].join('\n');
 
+// Handler utama Edge Function: menerima foto struk base64 dan mengekstrak toko, total, serta item via Gemini API
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -81,6 +82,7 @@ serve(async (req) => {
       },
     };
 
+    // Mengirim permintaan pembacaan struk ke satu model Gemini tertentu
     const tryModel = async (modelName: string) => {
       const cleanName = modelName.replace(/^models\//, '');
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanName}:generateContent?key=${apiKey}`;
@@ -93,6 +95,7 @@ serve(async (req) => {
       return { model: cleanName, ok: res.ok, status: res.status, text };
     };
 
+    // Mem-parsing dan menormalkan respons JSON Gemini menjadi `{ toko, total, items }`
     const parseGeminiOk = (rawBody: string) => {
       const json = JSON.parse(rawBody);
       const parts = json?.candidates?.[0]?.content?.parts || [];
@@ -142,6 +145,7 @@ serve(async (req) => {
     let lastBody = '';
     let allNotFound = true;
 
+    // Mencoba daftar kandidat model Gemini secara berurutan hingga satu berhasil
     const runCandidates = async (candidates: string[]) => {
       for (const candidate of candidates) {
         const clean = candidate.replace(/^models\//, '');

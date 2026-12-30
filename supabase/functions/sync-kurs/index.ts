@@ -18,6 +18,9 @@ const PAIRS: Array<{ code: string; symbol: string }> = [
   { code: 'AUD', symbol: 'AUDIDR=X' },
 ];
 
+/**
+ * Mengambil kurs live satu pasangan mata uang terhadap IDR dari Yahoo Finance.
+ */
 async function fetchYahooRate(symbol: string): Promise<number | null> {
   try {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
@@ -41,6 +44,7 @@ async function fetchYahooRate(symbol: string): Promise<number | null> {
   }
 }
 
+// Handler utama Edge Function: mengambil kurs seluruh mata uang secara paralel dan mengembalikannya dalam basis IDR
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });

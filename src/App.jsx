@@ -18,7 +18,13 @@ import DompetPage from './pages/DompetPage';
 import KursPage from './pages/KursPage';
 import LoginModal from './components/LoginModal';
 import { supabase, isSupabaseEnabled } from './supabaseClient';
-import { clearSupabaseFamilyCache, updateUserProfile } from './api';
+import {
+  apiGet,
+  apiPost,
+  clearSupabaseFamilyCache,
+  DEFAULT_KURS_USD,
+  updateUserProfile,
+} from './api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AreaChart,
@@ -48,10 +54,11 @@ import {
   LogOut,
   Menu,
 } from 'lucide-react';
-import { apiGet, apiPost, DEFAULT_KURS_USD } from './api';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
+// Mengubah format periode YYYY-MM menjadi label singkat seperti "Des 2026"
 const formatBulanLabel = (ym) => {
   if (!ym || !ym.includes('-')) return ym || '';
   const bulan = [
@@ -72,6 +79,7 @@ const formatBulanLabel = (ym) => {
   return `${bulan[m - 1]} ${y}`;
 };
 
+// Mengecek apakah transaksi sudah ditandai dibaca oleh aktor tertentu
 const isSudahDibaca = (tx, aktor) => {
   const sb = tx?.statusBaca || {};
   return aktor === 'Istri'
@@ -79,6 +87,10 @@ const isSudahDibaca = (tx, aktor) => {
     : Boolean(sb.Suami ?? sb.suami);
 };
 
+/**
+ * Komponen utama aplikasi: mengelola autentikasi, sinkronisasi data dashboard,
+ * navigasi tab, modal global, dan aksi CRUD lintas halaman.
+ */
 export default function App() {
   const [session, setSession] = useState(null);
   const [authChecked, setAuthChecked] = useState(!isSupabaseEnabled);
@@ -173,7 +185,26 @@ export default function App() {
   const [deletingTxId, setDeletingTxId] = useState(null);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
+  const [sahamSyncing, setSahamSyncing] = useState(false);
+  const [sahamSyncStatus, setSahamSyncStatus] = useState(null);
+  const [lastSahamSyncAt, setLastSahamSyncAt] = useState(
+    () => localStorage.getItem('keuangan_saham_synced_at') || null,
+  );
+  const inFlightSahamSyncRef = useRef(false);
+  const lastSahamSyncMsRef = useRef(0);
+  const sahamSyncTimerRef = useRef(null);
+  const hasSahamRef = useRef(false);
+  const activeTabRef = useRef(tab);
 
+  useEffect(() => {
+    activeTabRef.current = tab;
+  }, [tab]);
+
+  useEffect(() => {
+    hasSahamRef.current = (dashboard?.saham?.list?.length || 0) > 0;
+  }, [dashboard?.saham?.list]);
+
+  // Menampilkan notifikasi toast singkat di bagian atas layar
   const showToast = useCallback((message, kind = 'success', duration = 2200) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ message, kind });
@@ -187,9 +218,91 @@ export default function App() {
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (sahamSyncTimerRef.current) clearTimeout(sahamSyncTimerRef.current);
     };
   }, []);
 
+  // Menyinkronkan harga saham live melalui Edge Function `sync-saham`
+  // dengan cooldown agar perpindahan tab/aplikasi tidak memicu spam request
+  const syncSaham = useCallback(
+    async ({ force = false, silent = false } = {}) => {
+      if (!isSupabaseEnabled || !activeUserId) return null;
+      if (inFlightSahamSyncRef.current) return null;
+
+      const now = Date.now();
+      if (
+        !force &&
+        lastSahamSyncMsRef.current > 0 &&
+        now - lastSahamSyncMsRef.current < 30 * 1000
+      ) {
+        return null;
+      }
+
+      inFlightSahamSyncRef.current = true;
+      setSahamSyncing(true);
+      if (!silent) setSahamSyncStatus(null);
+      if (sahamSyncTimerRef.current) {
+        clearTimeout(sahamSyncTimerRef.current);
+        sahamSyncTimerRef.current = null;
+      }
+
+      try {
+        const res = await apiPost('syncHargaSaham');
+        if (res?.dashboard && typeof res.dashboard === 'object') {
+          setDashboard(res.dashboard);
+        }
+
+        const updatedCount = Number(res?.sync?.updatedCount ?? 0);
+        const totalSymbols = Number(res?.sync?.totalSymbols ?? 0);
+        const syncedAt = res?.sync?.updatedAt || new Date().toISOString();
+
+        lastSahamSyncMsRef.current = Date.now();
+        setLastSahamSyncAt(syncedAt);
+        try {
+          localStorage.setItem('keuangan_saham_synced_at', syncedAt);
+        } catch {
+          // abaikan jika kuota localStorage penuh
+        }
+
+        if ((totalSymbols > 0 || hasSahamRef.current) && updatedCount === 0) {
+          const detail =
+            res?.sync?.updateErrors?.[0] ||
+            (res?.sync?.failedQuotes?.[0]
+              ? `${res.sync.failedQuotes[0].symbol}: ${res.sync.failedQuotes[0].reason}`
+              : '') ||
+            res?.sync?.message ||
+            '';
+          setSahamSyncStatus({
+            ok: false,
+            text: detail
+              ? `Harga saham belum berubah (${detail})`
+              : 'Harga saham belum berubah (0 posisi terupdate). Redeploy sync-saham untuk melihat detail error.',
+          });
+        } else {
+          setSahamSyncStatus({
+            ok: true,
+            text: `Harga saham diperbarui (${updatedCount} posisi)`,
+          });
+          sahamSyncTimerRef.current = setTimeout(() => {
+            setSahamSyncStatus(null);
+          }, 3500);
+        }
+        return res;
+      } catch (err) {
+        setSahamSyncStatus({
+          ok: false,
+          text: err?.message || 'Gagal memperbarui harga saham.',
+        });
+        return null;
+      } finally {
+        inFlightSahamSyncRef.current = false;
+        setSahamSyncing(false);
+      }
+    },
+    [activeUserId],
+  );
+
+  // Memuat ulang seluruh data utama (dashboard, tagihan, budget, tabungan) secara paralel
   const loadAll = useCallback(
     async ({ withOverlay = true, isInitial = false } = {}) => {
       if (isSupabaseEnabled && !activeUserId) {
@@ -222,6 +335,17 @@ export default function App() {
 
         if (dashRes.status === 'fulfilled') {
           setDashboard(dashRes.value);
+          const hasSaham = (dashRes.value?.saham?.list?.length || 0) > 0;
+          hasSahamRef.current = hasSaham;
+          if (isSupabaseEnabled && (hasSaham || activeTabRef.current === 'saham')) {
+            const syncPromise = syncSaham({
+              force: !isInitial,
+              silent: isInitial,
+            });
+            if (!isInitial && activeTabRef.current === 'saham') {
+              await syncPromise;
+            }
+          }
         } else {
           throw dashRes.reason;
         }
@@ -258,7 +382,7 @@ export default function App() {
         }
       }
     },
-    [activeUserId],
+    [activeUserId, syncSaham],
   );
 
   useEffect(() => {
@@ -321,15 +445,46 @@ export default function App() {
     loadAll({ withOverlay: !hasCache, isInitial: true });
   }, [authChecked, activeUserId, loadAll]);
 
+  // Sinkronkan harga saham live otomatis saat membuka menu Saham
+  useEffect(() => {
+    if (tab !== 'saham' || !isSupabaseEnabled || !activeUserId) return undefined;
+    const timerId = setTimeout(() => {
+      syncSaham({ force: false, silent: true });
+    }, 0);
+    return () => clearTimeout(timerId);
+  }, [tab, activeUserId, syncSaham]);
+
+  // Sinkronkan ulang harga saham saat aplikasi kembali aktif dari background (PWA / iOS)
+  useEffect(() => {
+    if (!isSupabaseEnabled || !activeUserId) return undefined;
+    const handleVisibilityChange = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        (activeTabRef.current === 'saham' || hasSahamRef.current)
+      ) {
+        syncSaham({ force: false, silent: true });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [activeUserId, syncSaham]);
+
+  // Mengeluarkan user dari sesi Supabase dan membersihkan cache lokal
   const handleLogout = async () => {
     if (!isSupabaseEnabled || !supabase) return;
     await supabase.auth.signOut();
     clearSupabaseFamilyCache();
     try {
       localStorage.removeItem('keuangan_cache_v1');
+      localStorage.removeItem('keuangan_saham_synced_at');
     } catch {
       // ignore
     }
+    lastSahamSyncMsRef.current = 0;
+    setLastSahamSyncAt(null);
+    setSahamSyncStatus(null);
     setSession(null);
     setDashboard(null);
     setTagihan([]);
@@ -339,6 +494,7 @@ export default function App() {
     showToast('Berhasil keluar dari akun keluarga', 'success', 2000);
   };
 
+  // Memperbarui state dashboard dari respons API atau memicu muat ulang bila tidak lengkap
   const handleRefreshDashboard = (nextDash) => {
     const dash = nextDash?.data ?? nextDash;
     if (dash && typeof dash === 'object' && !Array.isArray(dash)) {
@@ -348,6 +504,7 @@ export default function App() {
     }
   };
 
+  // Menyimpan nilai kurs USD baru ke database (jika Supabase aktif) dan localStorage
   const updateKursUSD = async (nextKurs) => {
     const num = Number(nextKurs);
     if (!Number.isFinite(num) || num <= 0) {
@@ -362,6 +519,7 @@ export default function App() {
     showToast('Kurs USD disimpan ke database', 'success', 2200);
   };
 
+  // Memulihkan item dari Riwayat Hapus (Trash) dan menyegarkan dashboard
   const handleRestoreTrash = async (item) => {
     const res = await apiPost('restoreData', { id: item.id });
     if (res?.dashboard) {
@@ -372,6 +530,7 @@ export default function App() {
     return res;
   };
 
+  // Menghapus item secara permanen dari Riwayat Hapus
   const handleHapusPermanenTrash = async (item) => {
     const label = item?.label || 'Item';
     showToast(`Menghapus permanen "${label}"...`, 'loading', 0);
@@ -385,16 +544,19 @@ export default function App() {
     }
   };
 
+  // Menyimpan data perhiasan baru lalu memperbarui dashboard
   const handleSimpanPerhiasan = async (payload) => {
     const dash = await apiPost('simpanPerhiasan', payload);
     handleRefreshDashboard(dash);
   };
 
+  // Memperbarui data perhiasan yang sudah ada
   const handleUpdatePerhiasan = async (payload) => {
     const dash = await apiPost('updatePerhiasan', payload);
     handleRefreshDashboard(dash);
   };
 
+  // Memindahkan data perhiasan ke Riwayat Hapus
   const handleHapusPerhiasan = async (item) => {
     const dash = await apiPost('hapusPerhiasan', {
       id: item.id,
@@ -403,18 +565,21 @@ export default function App() {
     handleRefreshDashboard(dash);
   };
 
+  // Menambahkan dompet/rekening baru
   const handleSimpanDompet = async (payload) => {
     const dash = await apiPost('simpanDompet', payload);
     handleRefreshDashboard(dash);
     return dash;
   };
 
+  // Memperbarui data dompet/rekening yang sudah ada
   const handleUpdateDompet = async (payload) => {
     const dash = await apiPost('updateDompet', payload);
     handleRefreshDashboard(dash);
     return dash;
   };
 
+  // Menghapus dompet berdasarkan kode
   const handleHapusDompet = async (item) => {
     const dash = await apiPost('hapusDompet', {
       kode: item?.kode,
@@ -424,18 +589,14 @@ export default function App() {
     return dash;
   };
 
+  // Mencatat pembelian / average down posisi saham
   const handleSimpanSaham = async (payload) => {
     const dash = await apiPost('simpanSaham', payload);
     handleRefreshDashboard(dash);
     return dash;
   };
 
-  const handleUpdateSaham = async (payload) => {
-    const dash = await apiPost('updateSaham', payload);
-    handleRefreshDashboard(dash);
-    return dash;
-  };
-
+  // Menghapus posisi saham (dipindahkan ke Riwayat Hapus)
   const handleHapusSaham = async (item) => {
     const pemilik = item?.pemilik || 'Suami';
     const dash = await apiPost('hapusData', {
@@ -450,34 +611,40 @@ export default function App() {
     return dash;
   };
 
+  // Mencatat penjualan sebagian atau seluruh posisi saham
   const handleJualSaham = async (payload) => {
     const dash = await apiPost('jualSaham', payload);
     handleRefreshDashboard(dash);
     return dash;
   };
 
+  // Menyimpan atau memperbarui batas budget bulanan per kategori
   const handleSimpanBudget = async (payload) => {
     const list = await apiPost('simpanBudget', payload);
     if (Array.isArray(list)) setBudgetList(list);
     return list;
   };
 
+  // Menghapus batas budget untuk kategori tertentu
   const handleHapusBudget = async (kategori) => {
     const list = await apiPost('hapusBudget', { kategori });
     if (Array.isArray(list)) setBudgetList(list);
     return list;
   };
 
+  // Menambahkan data cicilan baru
   const handleTambahCicilan = async (payload) => {
     const dash = await apiPost('simpanCicilan', payload);
     handleRefreshDashboard(dash);
   };
 
+  // Menghapus cicilan (dipindahkan ke Riwayat Hapus)
   const handleHapusCicilan = async (item) => {
     const dash = await apiPost('hapusCicilan', { id: item.id });
     handleRefreshDashboard(dash);
   };
 
+  // Membayar cicilan satu atau beberapa bulan sekaligus (bom bayar)
   const handleBayarCicilan = async (payload) => {
     const jml = Number(payload.jumlahBulan) || 1;
     const idempotencyKey =
@@ -496,12 +663,14 @@ export default function App() {
     handleRefreshDashboard(dash);
   };
 
+  // Menyimpan target tabungan baru
   const handleSimpanTabungan = async (payload) => {
     const updated = await apiPost('simpanTabungan', payload);
     if (Array.isArray(updated)) setTabunganList(updated);
     return updated;
   };
 
+  // Menambahkan setoran ke target tabungan beserta transfer antar dompet
   const handleSetorTabungan = async (payload) => {
     const res = await apiPost('tambahSetoranTabungan', payload);
     if (Array.isArray(res?.tabungan)) setTabunganList(res.tabungan);
@@ -509,6 +678,7 @@ export default function App() {
     return res;
   };
 
+  // Menghapus target tabungan (dipindahkan ke Riwayat Hapus)
   const handleHapusTabungan = async (item) => {
     const updated = await apiPost('hapusTabungan', {
       id: item.id,
@@ -518,6 +688,7 @@ export default function App() {
     return updated;
   };
 
+  // Memperbarui status baca transaksi secara lokal (optimistic update)
   const markTxReadLocally = (txId, aktor) => {
     const roleLower = aktor.toLowerCase();
     setDashboard((prev) => {
@@ -540,6 +711,7 @@ export default function App() {
     });
   };
 
+  // Membuka modal detail transaksi dan menandai sudah dibaca bila belum terbaca
   const handleBukaDetailTx = async (tx) => {
     setSelectedTx(tx);
     if (!tx?.id || isSudahDibaca(tx, aktorAktif)) return;
@@ -553,11 +725,12 @@ export default function App() {
       });
       handleRefreshDashboard(dash);
       markTxReadLocally(tx.id, aktorAktif);
-    } catch (_) {
+    } catch {
       // pertahankan status optimis di UI bila jaringan tersendat
     }
   };
 
+  // Menandai seluruh transaksi pada daftar ID sebagai sudah dibaca
   const handleBacaSemuaTx = async (ids = []) => {
     const roleLower = aktorAktif.toLowerCase();
     const idSet = new Set(ids.map((id) => String(id || '').trim()));
@@ -597,6 +770,7 @@ export default function App() {
     }
   };
 
+  // Mengompresi foto struk ke JPEG (maks. 1024px) dalam format base64 sebelum dikirim ke AI
   const compressImage = (file) =>
     new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -653,6 +827,7 @@ export default function App() {
       reader.readAsDataURL(file);
     });
 
+  // Memproses file foto struk terpilih lewat Edge Function scan-struk lalu membuka form transaksi
   const handleStrukSelected = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -680,6 +855,7 @@ export default function App() {
     }
   };
 
+  // Meminta izin push notification browser dan mendaftarkan subscription ke OneSignal
   async function aktifkanNotifikasi() {
     if (!('Notification' in window)) {
       alert('Notification API tidak tersedia di mode ini.');
@@ -706,7 +882,7 @@ export default function App() {
         if (OneSignal?.User?.PushSubscription?.optIn) {
           await OneSignal.User.PushSubscription.optIn();
         }
-      } catch (_) {
+      } catch {
         // abaikan error sinkronisasi lanjutan
       }
     });
@@ -749,6 +925,7 @@ export default function App() {
     }).length;
   }, [dashboard, aktorAktif]);
 
+  // Menyimpan transaksi baru atau hasil edit lalu memuat ulang data
   const handleSimpanTx = async (payload) => {
     const isEdit = Boolean(editTx && editTx.id);
     if (isEdit) {
@@ -764,6 +941,7 @@ export default function App() {
     );
   };
 
+  // Menghapus transaksi (soft delete ke Riwayat Hapus) setelah konfirmasi user
   const handleHapusTx = async (t) => {
     const label = t.ket || t.kategori || 'Transaksi';
     if (
@@ -839,6 +1017,7 @@ export default function App() {
     };
   }, [session, dashboard?.familyName]);
 
+  // Memperbarui profil user/keluarga dan menyinkronkan state lokal
   const handleUpdateProfile = async ({ displayName, accountType, familyName }) => {
     const res = await updateUserProfile({ displayName, accountType, familyName });
     if (res?.user) {
@@ -1262,7 +1441,6 @@ export default function App() {
               totalSaldoBank={dashboard?.totalSaldoBank || 0}
               hideSaldo={hideSaldo}
               onToggleHideSaldo={() => setHideSaldo((prev) => !prev)}
-              onBack={() => setTab('dashboard')}
               onRefreshDashboard={handleRefreshDashboard}
               onSave={handleSimpanDompet}
               onUpdate={handleUpdateDompet}
@@ -1332,11 +1510,14 @@ export default function App() {
               riwayatSahamMingguan={dashboard?.riwayatSahamMingguan || []}
               logTransaksiSaham={dashboard?.logTransaksiSaham || []}
               kursUSD={kursUSD}
+              syncing={sahamSyncing}
+              syncMsg={sahamSyncStatus}
+              lastSyncAt={lastSahamSyncAt}
+              onSync={() => syncSaham({ force: true, silent: false })}
               onBack={() => setTab('dashboard')}
               onRefreshDashboard={handleRefreshDashboard}
               onSave={handleSimpanSaham}
               onSell={handleJualSaham}
-              onUpdate={handleUpdateSaham}
               onDelete={handleHapusSaham}
             />
           )}

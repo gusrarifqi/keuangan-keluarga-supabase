@@ -30,6 +30,7 @@ const META = {
   AUD: { nama: 'Dolar Australia', bendera: '🇦🇺' },
 };
 
+// Memformat angka menjadi string Rupiah dengan 2 angka desimal
 const rp = (n) =>
   'Rp ' +
   (Number(n) || 0).toLocaleString('id-ID', {
@@ -37,6 +38,10 @@ const rp = (n) =>
     maximumFractionDigits: 2,
   });
 
+/**
+ * Halaman kurs mata uang: menampilkan kurs live vs IDR, kalkulator konversi,
+ * dan tombol untuk menyimpan kurs USD aktif bagi valuasi saham US.
+ */
 export default function KursPage({
   kursUSD = DEFAULT_KURS_USD,
   onApplyKursUSD,
@@ -52,6 +57,7 @@ export default function KursPage({
   const [toCurr, setToCurr] = useState('IDR');
   const [appliedToast, setAppliedToast] = useState(false);
 
+  // Mengambil kurs terbaru dari API (Edge Function sync-kurs / fallback)
   async function loadKurs() {
     setLoading(true);
     try {
@@ -67,7 +73,7 @@ export default function KursPage({
       } else {
         setMetaInfo({ date: '-', source: 'fallback' });
       }
-    } catch (_) {
+    } catch {
       setRatesIDR((prev) => ({ ...prev, USD: Number(kursUSD) || prev.USD }));
       setMetaInfo({ date: '-', source: 'fallback' });
     } finally {
@@ -92,11 +98,13 @@ export default function KursPage({
     return amountInIDR / toInIDR;
   }, [nominal, fromCurr, toCurr, ratesIDR]);
 
+  // Menukar posisi mata uang asal dan tujuan di kalkulator konversi
   function swapCurrencies() {
     setFromCurr(toCurr);
     setToCurr(fromCurr);
   }
 
+  // Menyimpan kurs USD terbaru sebagai acuan valuasi saham US di aplikasi
   async function handlePakaiKursUSD() {
     const usdRate =
       Number(ratesIDR.USD) || Number(kursUSD) || DEFAULT_KURS_USD;
@@ -298,6 +306,7 @@ export default function KursPage({
   );
 }
 
+// Mempersingkat nilai kurs USD menjadi format ribuan (mis. "18,4rb")
 function rpSingkatSafe(n) {
   const num = Number(n) || 0;
   return `${(num / 1000).toFixed(1).replace('.', ',')}rb`;

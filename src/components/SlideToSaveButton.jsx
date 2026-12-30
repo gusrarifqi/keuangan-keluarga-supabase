@@ -34,6 +34,10 @@ const TONES = {
   },
 };
 
+/**
+ * Tombol konfirmasi dengan interaksi geser (slide-to-confirm) untuk mencegah
+ * aksi simpan/bayar tidak sengaja, lengkap dengan animasi status loading & sukses.
+ */
 export default function SlideToSaveButton({
   label = 'Geser untuk menyimpan',
   loadingLabel = 'Menyimpan...',
@@ -70,6 +74,7 @@ export default function SlideToSaveButton({
     };
   }, []);
 
+  // Menghitung jarak geser maksimum knob berdasarkan lebar container track
   const measure = () => {
     const track = trackRef.current;
     if (!track) return 0;
@@ -81,11 +86,13 @@ export default function SlideToSaveButton({
     return max;
   };
 
+  // Mengembalikan posisi tombol geser ke kondisi awal (idle)
   const resetToStart = () => {
     setPhase('idle');
     setOffset(0);
   };
 
+  // Memulai gesture drag saat user menekan knob
   const handlePointerDown = (e) => {
     if (locked) return;
     if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
@@ -100,6 +107,7 @@ export default function SlideToSaveButton({
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
 
+  // Memperbarui posisi knob selama jari/kursor digeser
   const handlePointerMove = (e) => {
     if (!draggingRef.current || locked) return;
     const max = maxOffsetRef.current || measure();
@@ -107,6 +115,7 @@ export default function SlideToSaveButton({
     setOffset(next);
   };
 
+  // Menjalankan `onConfirm` bila geseran melewati ambang batas 80%, atau memantul kembali
   const finishDrag = async () => {
     if (!draggingRef.current) return;
     draggingRef.current = false;

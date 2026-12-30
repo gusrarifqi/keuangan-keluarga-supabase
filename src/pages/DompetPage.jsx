@@ -14,8 +14,10 @@ import {
 import WalletLogo, { resolveWalletTheme } from '../components/WalletLogo';
 import SlideToSaveButton from '../components/SlideToSaveButton';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
+// Mengambil saldo akhir dompet dari berbagai kemungkinan nama properti
 function getSaldoItem(item) {
   const raw =
     item?.saldo ??
@@ -27,12 +29,14 @@ function getSaldoItem(item) {
   return Number.isFinite(num) ? num : 0;
 }
 
+// Mengambil saldo awal dompet sebagai angka valid
 function getSaldoAwalItem(item) {
   const raw = item?.Saldo_Awal ?? item?.saldoAwal ?? 0;
   const num = Number(String(raw).replace(',', '.'));
   return Number.isFinite(num) ? num : 0;
 }
 
+// Menentukan kategori dompet (Bank, E-Wallet, atau Tunai) dari field jenis atau namanya
 function resolveJenis(item) {
   const explicit = String(item?.jenis || '')
     .trim()
@@ -50,6 +54,7 @@ function resolveJenis(item) {
   return 'Bank';
 }
 
+// Menentukan mata uang dompet (IDR/SAR/USD/SGD) berdasarkan field atau kata kunci nama
 function resolveCurrency(item) {
   const explicit = String(item?.mataUang || item?.currency || '')
     .trim()
@@ -62,6 +67,7 @@ function resolveCurrency(item) {
   return 'IDR';
 }
 
+// Memformat nominal saldo sesuai mata uang dan status sembunyikan saldo
 function formatMoneyByCurrency(amount, currency, hideSaldo) {
   if (hideSaldo) return `${currency === 'IDR' ? 'Rp' : currency} ••••••`;
   if (currency === 'IDR') return rp(amount);
@@ -71,12 +77,15 @@ function formatMoneyByCurrency(amount, currency, hideSaldo) {
   })}`;
 }
 
+/**
+ * Halaman pengelolaan dompet & rekening: ringkasan per jenis (Bank/E-Wallet/Tunai),
+ * pencarian/filter, kartu interaktif yang bisa diperluas, dan modal tambah/edit/hapus.
+ */
 export default function DompetPage({
   dompetList = [],
   totalSaldoBank = 0,
   hideSaldo = false,
   onToggleHideSaldo,
-  onBack,
   onRefreshDashboard,
   onSave,
   onUpdate,
@@ -145,15 +154,12 @@ export default function DompetPage({
     });
   }, [normalizedList, query, filterJenis]);
 
-  const expandedIndex = useMemo(
-    () => filteredList.findIndex((d) => d._key === expandedKey),
-    [filteredList, expandedKey],
-  );
-
+  // Membuka atau menutup detail kartu dompet yang diklik
   const toggleCard = (key) => {
     setExpandedKey((prev) => (prev === key ? null : key));
   };
 
+  // Membuka modal tambah dompet baru dengan form kosong
   const openAdd = () => {
     setErrorMsg('');
     setEditingItem(null);
@@ -169,6 +175,7 @@ export default function DompetPage({
     setModalOpen(true);
   };
 
+  // Membuka modal edit untuk dompet yang dipilih
   const openEdit = (e, item) => {
     e.stopPropagation();
     setErrorMsg('');
@@ -185,6 +192,7 @@ export default function DompetPage({
     setModalOpen(true);
   };
 
+  // Memvalidasi lalu menyimpan data dompet baru atau hasil edit
   const handleSubmit = async (e) => {
     e?.preventDefault();
     const kodeClean = (editingItem ? editingItem._kode : form.kode)
@@ -237,6 +245,7 @@ export default function DompetPage({
     }
   };
 
+  // Menjalankan validasi native form dompet sebelum submit via tombol geser
   const handleSlideConfirm = async () => {
     const formEl = formRef.current;
     if (!formEl) return false;
@@ -244,6 +253,7 @@ export default function DompetPage({
     return handleSubmit();
   };
 
+  // Menghapus dompet setelah konfirmasi user
   const handleDelete = async (e, item) => {
     e.stopPropagation();
     const label = item._nama || item._kode || 'Dompet';
@@ -281,14 +291,6 @@ export default function DompetPage({
       {/* HEADER */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          {/* <button
-            type="button"
-            onClick={onBack}
-            className="w-9 h-9 rounded-full bg-white border border-[#EDE6DF] flex items-center justify-center active:scale-95 transition shrink-0"
-            title="Kembali"
-          >
-            <ChevronLeft className="w-4 h-4 text-[#735844]" />
-          </button> */}
           <div className="min-w-0">
             <h2 className="text-base font-extrabold text-[#2E241E] truncate">
               Dompet & Rekening

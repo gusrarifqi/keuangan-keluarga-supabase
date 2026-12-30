@@ -11,8 +11,10 @@ import {
 import { apiPost } from '../api';
 import SlideToSaveButton from '../components/SlideToSaveButton';
 
+// Memformat angka menjadi string Rupiah tanpa desimal
 const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 
+// Mengubah format YYYY-MM menjadi label singkat seperti "Des 2026"
 const formatBulanLabel = (ym) => {
   if (!ym || !ym.includes('-')) return ym || '';
   const bulan = [
@@ -34,6 +36,7 @@ const formatBulanLabel = (ym) => {
   return `${bulan[m - 1]} ${y}`;
 };
 
+// Menormalkan berbagai format tanggal/periode menjadi string "YYYY-MM"
 const toYm = (val) => {
   if (!val) return '';
   if (val instanceof Date && !Number.isNaN(val.getTime())) {
@@ -52,6 +55,7 @@ const toYm = (val) => {
   return '';
 };
 
+// Mengecek apakah sebuah tagihan rutin sudah lunas pada bulan `targetBulan`
 const isLunasBulan = (item, targetBulan) => {
   if (!item || !targetBulan) return false;
   const targetYm = toYm(targetBulan);
@@ -77,6 +81,10 @@ const isLunasBulan = (item, targetBulan) => {
   return terakhir === targetYm;
 };
 
+/**
+ * Halaman pengelolaan tagihan rutin bulanan dengan navigasi antar bulan,
+ * indikator lunas/belum, tombol bayar otomatis, dan modal tambah tagihan.
+ */
 export default function TagihanPage({
   tagihan = [],
   setTagihan,
@@ -104,6 +112,7 @@ export default function TagihanPage({
     kategori: 'Tagihan & Rutin',
   });
 
+  // Menggeser periode bulan yang ditampilkan maju atau mundur
   const geserBulan = (delta) => {
     const [y, m] = tgBulan.split('-').map(Number);
     const d = new Date(y, m - 1 + delta, 1);
@@ -129,6 +138,7 @@ export default function TagihanPage({
       ? Math.min(100, Math.round((totalLunas / totalBulan) * 100))
       : 0;
 
+  // Menandai tagihan sebagai lunas pada bulan terpilih dan memotong saldo dompet
   async function handleBayar(item) {
     if (
       !confirm(
@@ -154,6 +164,7 @@ export default function TagihanPage({
     }
   }
 
+  // Menghapus tagihan rutin dari daftar setelah konfirmasi
   async function handleHapus(item) {
     if (!confirm(`Hapus tagihan rutin "${item.nama}"?`)) return;
     setLoadingId(item.id);
@@ -167,6 +178,7 @@ export default function TagihanPage({
     }
   }
 
+  // Memvalidasi dan menyimpan tagihan rutin baru
   async function handleSimpan(e) {
     e?.preventDefault();
     if (saving) return false;
@@ -194,6 +206,7 @@ export default function TagihanPage({
     }
   }
 
+  // Menjalankan validasi native form tagihan sebelum submit via tombol geser
   const handleSlideConfirm = async () => {
     const formEl = formRef.current;
     if (!formEl) return false;
