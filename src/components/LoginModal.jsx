@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Users, User, Mail, Lock, Loader2, Sparkles } from 'lucide-react';
+import { Users, User, Mail, Lock, Loader2 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 
 /**
@@ -189,15 +189,17 @@ export default function LoginModal({ onSuccess }) {
       <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-sm border border-[#EDE6DF]">
         {/* Branding */}
         <div className="flex items-center gap-2.5 mb-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#5C4636] to-[#8C6D56] flex items-center justify-center text-white shadow-sm shrink-0">
-            <Sparkles className="w-5 h-5 text-[#F5DFC6]" />
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="NataQ"
+            className="w-10 h-10 rounded-2xl shadow-sm shrink-0"
+          />
           <div>
             <h2 className="text-base font-extrabold text-[#2E241E] leading-tight">
-              Keuangan Keluarga
+              NataQ
             </h2>
             <p className="text-[11px] text-[#8A7E75]">
-              Catat keuangan pribadi atau keluarga bersama
+              Tata uang jadi ringan
             </p>
           </div>
         </div>

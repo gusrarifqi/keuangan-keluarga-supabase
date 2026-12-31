@@ -1051,8 +1051,13 @@ export default function App() {
       <header className="sticky top-0 z-20 bg-[#FAF8F5]/85 backdrop-blur-md border-b border-[#EDE6DF]/80 px-4 py-3 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
+            <img
+              src="/favicon.svg"
+              alt="NataQ"
+              className="w-6 h-6 rounded-lg shadow-xs shrink-0"
+            />
             <h1 className="text-[17px] font-extrabold tracking-tight text-[#2E241E] truncate">
-              Keuangan Keluarga
+              NataQ
             </h1>
           </div>
           <div className="flex items-center gap-1.5 mt-0.5">

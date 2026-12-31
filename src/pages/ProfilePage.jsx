@@ -104,7 +104,7 @@ export default function ProfilePage({
                 ? userProfile?.displayName || 'Pengguna'
                 : userProfile?.greetingLabel?.replace(/^Hi,\s*/i, '') ||
                   dashboard?.familyName ||
-                  'Keuangan Keluarga'}
+                  'NataQ'}
             </h2>
           </div>
           <p className="text-[11px] text-[#8A7E75] mt-0.5 truncate">
