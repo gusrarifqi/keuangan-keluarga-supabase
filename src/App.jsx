@@ -1,5 +1,6 @@
 import QuickMenu from './components/QuickMenu';
 import PullToRefresh from './components/PullToRefresh';
+import AIChatAssistant from './components/AIChatAssistant';
 import AddTxModal from './components/AddTxModal';
 import TxDetailModal from './components/TxDetailModal';
 import LoadingOverlay from './components/LoadingOverlay';
@@ -1635,6 +1636,17 @@ export default function App() {
           <span className="truncate">{toast.message}</span>
         </div>
       )}
+
+      <AIChatAssistant
+        dashboard={dashboard}
+        dompetList={dompetList}
+        tagihan={tagihan}
+        budgetList={budgetList}
+        tabunganList={tabunganList}
+        aktorAktif={aktorAktif}
+        actorOptions={userProfile.actorOptions}
+        onSaveTx={handleSimpanTx}
+      />
 
       <LoadingOverlay
         open={overlay.open}

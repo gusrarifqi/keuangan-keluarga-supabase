@@ -1734,6 +1734,38 @@ export async function apiPost(action, payload = {}) {
     return data;
   }
 
+  if (action === 'chatAI') {
+    const { data, error } = await supabase.functions.invoke('chat-ai', {
+      body: {
+        messages: payload.messages || [],
+        context: payload.context || {},
+      },
+    });
+    if (error) {
+      const { detail, status } = await extractEdgeFunctionError(error);
+      if (status === 404) {
+        throw new Error(
+          'Edge Function "chat-ai" belum di-deploy di Supabase.',
+        );
+      }
+      if (status === 401) {
+        throw new Error(
+          detail ||
+            'Akses ditolak (401). Coba login ulang atau deploy chat-ai dengan opsi --no-verify-jwt.',
+        );
+      }
+      throw new Error(
+        detail ||
+          error.message ||
+          'Edge Function chat-ai belum di-deploy atau GEMINI_API_KEY belum diset.',
+      );
+    }
+    if (data?.error) {
+      throw new Error(data.error);
+    }
+    return data;
+  }
+
   if (action === 'simpanKursUSD') {
     const nextKurs = Number(payload.kursUSD ?? payload.kurs);
     if (!Number.isFinite(nextKurs) || nextKurs <= 0) {

@@ -27,6 +27,34 @@ export default function LoginModal({ onSuccess }) {
     setInfoMsg('');
   }
 
+  // Menerjemahkan pesan error bawaan Supabase Auth ke Bahasa Indonesia yang jelas
+  function formatAuthError(err, fallback) {
+    const raw = String(err?.message || '').trim();
+    const lower = raw.toLowerCase();
+    if (lower.includes('invalid login credentials')) {
+      return 'Email atau password salah. Silakan cek kembali.';
+    }
+    if (lower.includes('email not confirmed')) {
+      return 'Email belum dikonfirmasi. Silakan cek inbox atau folder Spam kamu.';
+    }
+    if (
+      lower.includes('user already registered') ||
+      lower.includes('already been registered')
+    ) {
+      return 'Email ini sudah terdaftar. Silakan langsung masuk.';
+    }
+    if (lower.includes('password should be at least')) {
+      return 'Password minimal 6 karakter.';
+    }
+    if (lower.includes('rate limit')) {
+      return 'Terlalu banyak percobaan. Tunggu beberapa saat lalu coba lagi.';
+    }
+    if (lower.includes('is invalid') || lower.includes('invalid email')) {
+      return 'Alamat email tidak valid. Gunakan email aktif yang benar.';
+    }
+    return raw || fallback;
+  }
+
   // Menangani proses login atau registrasi akun menggunakan email & password
   async function handleSubmit(e) {
     e.preventDefault();
@@ -75,7 +103,7 @@ export default function LoginModal({ onSuccess }) {
         });
 
         if (error) {
-          setErrorMsg(error.message || 'Gagal mendaftar akun baru.');
+          setErrorMsg(formatAuthError(error, 'Gagal mendaftar akun baru.'));
           return;
         }
 
@@ -110,7 +138,7 @@ export default function LoginModal({ onSuccess }) {
       });
 
       if (error) {
-        setErrorMsg(error.message || 'Email atau password salah.');
+        setErrorMsg(formatAuthError(error, 'Email atau password salah.'));
         return;
       }
 
