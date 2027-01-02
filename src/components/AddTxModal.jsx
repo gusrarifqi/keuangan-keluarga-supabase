@@ -360,12 +360,12 @@ export default function AddTxModal({
   const handleSaveBatchMutasi = async () => {
     if (selectedMutasiRows.length === 0) {
       setMutasiError('Pilih minimal 1 transaksi untuk disimpan.');
-      return;
+      return false;
     }
     const targetDompet = mutasiDompet || String(dompetList[0]?.kode || '').toLowerCase();
     if (!targetDompet) {
       setMutasiError('Pilih dompet sumber terlebih dahulu.');
-      return;
+      return false;
     }
 
     setSavingBatch(true);
@@ -391,9 +391,10 @@ export default function AddTxModal({
           await onSubmit(p);
         }
       }
-      onClose();
+      return true;
     } catch (err) {
       setMutasiError(err?.message || 'Gagal menyimpan transaksi mutasi.');
+      throw err;
     } finally {
       setSavingBatch(false);
     }
@@ -798,21 +799,15 @@ export default function AddTxModal({
                   ))}
                 </div>
 
-                <button
-                  type="button"
-                  disabled={savingBatch || selectedMutasiRows.length === 0}
-                  onClick={handleSaveBatchMutasi}
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-[#5C4636] to-[#735844] text-white text-xs font-bold inline-flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-50"
-                >
-                  {savingBatch ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Menyimpan...
-                    </>
-                  ) : (
-                    `Simpan ${selectedMutasiRows.length} Transaksi (${rp(selectedTotal)})`
-                  )}
-                </button>
+                <SlideToSaveButton
+                  label={`Geser simpan ${selectedMutasiRows.length} transaksi (${rp(selectedTotal)})`}
+                  loadingLabel="Menyimpan..."
+                  doneLabel="Success"
+                  disabled={selectedMutasiRows.length === 0}
+                  loading={savingBatch}
+                  onConfirm={handleSaveBatchMutasi}
+                  onAfterSuccess={onClose}
+                />
               </div>
             )}
           </div>
