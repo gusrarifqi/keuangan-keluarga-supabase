@@ -933,6 +933,17 @@ export default function App() {
     );
   };
 
+  // Menyimpan banyak transaksi hasil Upload Mutasi secara berurutan lalu memuat ulang dashboard
+  const handleSimpanBatchTx = async (payloads = []) => {
+    if (!Array.isArray(payloads) || payloads.length === 0) return;
+    showToast(`Menyimpan ${payloads.length} transaksi...`, 'loading', 0);
+    for (const p of payloads) {
+      await apiPost('simpanTransaksi', p);
+    }
+    await loadAll({ withOverlay: false });
+    showToast(`${payloads.length} transaksi mutasi tersimpan`, 'success', 2600);
+  };
+
   // Menghapus transaksi (soft delete ke Riwayat Hapus) setelah konfirmasi user
   const handleHapusTx = async (t) => {
     const label = t.ket || t.kategori || 'Transaksi';
@@ -1461,16 +1472,20 @@ export default function App() {
           />
           <button
             type="button"
-            onClick={() => setOpenPlusMenu(true)}
+            onClick={() => {
+              setScanResult(null);
+              setEditTx(null);
+              setOpenAddTx(true);
+            }}
             disabled={scanning || needsLogin}
             className="-mt-8 w-14 h-14 rounded-full bg-gradient-to-br from-[#6E5340] to-[#8C6D56] text-white shadow-lg shadow-[#6E5340]/30 border-4 border-[#FAF8F5] flex items-center justify-center active:scale-90 transition disabled:opacity-70"
-            title="Tambah Transaksi"
+            title="Catat Transaksi"
           >
             {scanning ? (
               <RefreshCw className="w-6 h-6 animate-spin" />
             ) : (
               <Plus
-                className={`w-6 h-6 transition-transform duration-200 ${openPlusMenu ? 'rotate-45' : ''}`}
+                className={`w-6 h-6 transition-transform duration-200 ${openAddTx ? 'rotate-45' : ''}`}
               />
             )}
           </button>
@@ -1597,9 +1612,11 @@ export default function App() {
           setEditTx(null);
         }}
         dompetList={dompetList}
+        txList={dashboard?.txList || []}
         actorOptions={userProfile.actorOptions}
         initialData={editTx || scanResult}
         onSubmit={handleSimpanTx}
+        onSubmitBatch={handleSimpanBatchTx}
       />
 
       <TxDetailModal
