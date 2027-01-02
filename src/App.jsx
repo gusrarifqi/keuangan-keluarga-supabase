@@ -45,6 +45,9 @@ import {
   Loader2,
   LogOut,
   Menu,
+  Sun,
+  Moon,
+  PiggyBank,
 } from 'lucide-react';
 
 // Memformat angka menjadi string Rupiah tanpa desimal
@@ -88,6 +91,26 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(!isSupabaseEnabled);
   const [openAddTx, setOpenAddTx] = useState(false);
   const [tab, setTab] = useState('dashboard');
+  const [navTransition, setNavTransition] = useState('tab-fade-in');
+
+  const PRIMARY_TABS = ['dashboard', 'dompet', 'riwayat', 'profile'];
+  const navigateTo = useCallback(
+    (nextTab) => {
+      if (nextTab === tab) return;
+      const fromIdx = PRIMARY_TABS.indexOf(tab);
+      const toIdx = PRIMARY_TABS.indexOf(nextTab);
+
+      if (fromIdx !== -1 && toIdx !== -1) {
+        setNavTransition(toIdx > fromIdx ? 'tab-slide-left' : 'tab-slide-right');
+      } else if (toIdx === -1) {
+        setNavTransition('page-push-in');
+      } else {
+        setNavTransition('page-pop-in');
+      }
+      setTab(nextTab);
+    },
+    [tab],
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [dashboard, setDashboard] = useState(() => {
@@ -131,6 +154,48 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState(null);
   const [hideSaldo, setHideSaldo] = useState(true);
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('nataq_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const themeTransitionTimerRef = useRef(null);
+
+  useEffect(() => {
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    try {
+      localStorage.setItem('nataq_theme', theme);
+    } catch {
+      // abaikan jika storage tidak tersedia
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#17120F' : '#6E5340');
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    return () => {
+      if (themeTransitionTimerRef.current) {
+        clearTimeout(themeTransitionTimerRef.current);
+      }
+    };
+  }, []);
+
+  const toggleTheme = () => {
+    const root = document.documentElement;
+    root.classList.add('theme-transition');
+    if (themeTransitionTimerRef.current) {
+      clearTimeout(themeTransitionTimerRef.current);
+    }
+    themeTransitionTimerRef.current = setTimeout(() => {
+      root.classList.remove('theme-transition');
+    }, 360);
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
   const [openTrash, setOpenTrash] = useState(false);
   const [selectedTx, setSelectedTx] = useState(null);
   const [overlay, setOverlay] = useState({
@@ -536,6 +601,28 @@ export default function App() {
     }
   };
 
+  // Menghapus beberapa item secara permanen dari Riwayat Hapus sekaligus
+  const handleHapusBatchTrash = async (items = []) => {
+    const valid = items.filter((item) => item?.id);
+    if (valid.length === 0) return null;
+    showToast(`Menghapus permanen ${valid.length} item...`, 'loading', 0);
+    try {
+      let lastRes = null;
+      for (const item of valid) {
+        lastRes = await apiPost('hapusPermanen', { id: item.id });
+      }
+      showToast(
+        `${valid.length} item dihapus permanen dari Riwayat Hapus`,
+        'deleted',
+        2600,
+      );
+      return lastRes;
+    } catch (err) {
+      setToast(null);
+      throw err;
+    }
+  };
+
   // Menyimpan data perhiasan baru lalu memperbarui dashboard
   const handleSimpanPerhiasan = async (payload) => {
     const dash = await apiPost('simpanPerhiasan', payload);
@@ -907,6 +994,32 @@ export default function App() {
 
   const selisihBulanIni = pemasukanBulanIni - pengeluaranBulanIni;
 
+  const tabunganBulanIni = useMemo(() => {
+    const raw = dashboard?.txList || [];
+    return raw.reduce((acc, t) => {
+      const tgl = String(t.tglIso || t.tgl || '');
+      if (!tgl.startsWith(bulanIniKey) || t.tipe !== 'KELUAR') return acc;
+      const ketLower = String(t.ket || '').toLowerCase();
+      const katLower = String(t.kategori || '').toLowerCase();
+      const isSetorTabungan =
+        ketLower.startsWith('nabung (') ||
+        ketLower.startsWith('setor tabungan') ||
+        katLower === 'tabungan';
+      return isSetorTabungan ? acc + (Number(t.nominal) || 0) : acc;
+    }, 0);
+  }, [dashboard, bulanIniKey]);
+
+  const persenTabunganBulanIni =
+    pemasukanBulanIni > 0 ? (tabunganBulanIni / pemasukanBulanIni) * 100 : 0;
+  const labelPersenTabungan =
+    pemasukanBulanIni > 0
+      ? persenTabunganBulanIni >= 10
+        ? `${Math.round(persenTabunganBulanIni)}%`
+        : `${persenTabunganBulanIni.toFixed(1).replace('.', ',')}%`
+      : tabunganBulanIni > 0
+        ? '—'
+        : '0%';
+
   const unreadCount = useMemo(() => {
     const raw = dashboard?.txList || [];
     return raw.filter((t) => {
@@ -970,6 +1083,44 @@ export default function App() {
       return false;
     } finally {
       setDeletingTxId(null);
+    }
+  };
+
+  // Menghapus beberapa transaksi terpilih sekaligus (soft delete ke Riwayat Hapus)
+  const handleHapusBatchTx = async (txItems = []) => {
+    const valid = txItems.filter((t) => t?.id);
+    if (valid.length === 0) return false;
+    if (
+      !confirm(
+        `Hapus ${valid.length} transaksi terpilih?\n(Bisa dikembalikan nanti di menu Riwayat Hapus)`,
+      )
+    ) {
+      return false;
+    }
+
+    showToast(`Menghapus ${valid.length} transaksi...`, 'loading', 0);
+    try {
+      let lastDash = null;
+      for (const t of valid) {
+        lastDash = await apiPost('hapusData', {
+          sumber: 'Transaksi',
+          id: t.id,
+          oleh: aktorAktif || 'WebApp',
+        });
+      }
+      if (lastDash) handleRefreshDashboard(lastDash);
+      else await loadAll({ withOverlay: false });
+      showToast(
+        `${valid.length} transaksi dipindah ke Riwayat Hapus`,
+        'deleted',
+        2600,
+      );
+      return true;
+    } catch (err) {
+      setToast(null);
+      alert('Gagal menghapus transaksi terpilih: ' + err.message);
+      await loadAll({ withOverlay: false });
+      return false;
     }
   };
 
@@ -1084,84 +1235,100 @@ export default function App() {
             </span>
           </div>
         </div>
-        <div className="relative shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setOpenHeaderMenu((prev) => !prev)}
-            className={`w-9 h-9 rounded-full border shadow-xs flex items-center justify-center active:scale-95 transition ${
-              openHeaderMenu
-                ? 'bg-[#735844] border-[#735844] text-white'
-                : 'bg-white border-[#EDE6DF] text-[#735844] hover:bg-[#F7F2EC]'
-            }`}
-            title="Menu aksi"
-            aria-expanded={openHeaderMenu}
+            onClick={toggleTheme}
+            className="w-9 h-9 rounded-full border border-[#EDE6DF] bg-white text-[#735844] hover:bg-[#F7F2EC] shadow-xs flex items-center justify-center active:scale-90 transition"
+            title={theme === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema gelap'}
+            aria-label={theme === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema gelap'}
           >
-            {openHeaderMenu ? (
-              <X className="w-4 h-4" />
+            {theme === 'dark' ? (
+              <Sun key="sun" className="w-4 h-4 theme-icon-swap" />
             ) : (
-              <Menu className="w-4 h-4" />
+              <Moon key="moon" className="w-4 h-4 theme-icon-swap" />
             )}
           </button>
 
-          {openHeaderMenu && (
-            <>
-              <div
-                className="fixed inset-0 z-30"
-                onClick={() => setOpenHeaderMenu(false)}
-              />
-              <div className="dropdown-in absolute right-0 top-11 z-40 w-48 rounded-2xl bg-white border border-[#EDE6DF] shadow-xl p-1.5 space-y-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenHeaderMenu(false);
-                    aktifkanNotifikasi();
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#3D3129] hover:bg-[#FAF8F5] active:scale-[0.98] transition text-left"
-                >
-                  <Bell className="w-4 h-4 text-[#735844] shrink-0" />
-                  Notifikasi
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenHeaderMenu(false);
-                    setOpenTrash(true);
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#3D3129] hover:bg-[#FAF8F5] active:scale-[0.98] transition text-left"
-                >
-                  <Trash2 className="w-4 h-4 text-[#735844] shrink-0" />
-                  Riwayat Hapus
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenHeaderMenu(false);
-                    loadAll({ withOverlay: true, isInitial: false });
-                  }}
-                  disabled={loading || overlay.open || needsLogin}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#3D3129] hover:bg-[#FAF8F5] active:scale-[0.98] transition text-left disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`w-4 h-4 text-[#735844] shrink-0 ${loading ? 'animate-spin' : ''}`}
-                  />
-                  Muat Ulang
-                </button>
-                {isSupabaseEnabled && session && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenHeaderMenu((prev) => !prev)}
+              className={`w-9 h-9 rounded-full border shadow-xs flex items-center justify-center active:scale-95 transition ${
+                openHeaderMenu
+                  ? 'bg-[#735844] border-[#735844] text-white'
+                  : 'bg-white border-[#EDE6DF] text-[#735844] hover:bg-[#F7F2EC]'
+              }`}
+              title="Menu aksi"
+              aria-expanded={openHeaderMenu}
+            >
+              {openHeaderMenu ? (
+                <X className="w-4 h-4" />
+              ) : (
+                <Menu className="w-4 h-4" />
+              )}
+            </button>
+
+            {openHeaderMenu && (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setOpenHeaderMenu(false)}
+                />
+                <div className="dropdown-in absolute right-0 top-11 z-40 w-48 rounded-2xl bg-white border border-[#EDE6DF] shadow-xl p-1.5 space-y-0.5">
                   <button
                     type="button"
                     onClick={() => {
                       setOpenHeaderMenu(false);
-                      handleLogout();
+                      aktifkanNotifikasi();
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#3D3129] hover:bg-[#FDF2F0] hover:text-[#B85C4F] active:scale-[0.98] transition text-left border-t border-[#F3ECE6] mt-0.5 pt-2.5 rounded-t-none"
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#3D3129] hover:bg-[#FAF8F5] active:scale-[0.98] transition text-left"
                   >
-                    <LogOut className="w-4 h-4 shrink-0" />
-                    Keluar Akun
+                    <Bell className="w-4 h-4 text-[#735844] shrink-0" />
+                    Notifikasi
                   </button>
-                )}
-              </div>
-            </>
-          )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenHeaderMenu(false);
+                      setOpenTrash(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#3D3129] hover:bg-[#FAF8F5] active:scale-[0.98] transition text-left"
+                  >
+                    <Trash2 className="w-4 h-4 text-[#735844] shrink-0" />
+                    Riwayat Hapus
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenHeaderMenu(false);
+                      loadAll({ withOverlay: true, isInitial: false });
+                    }}
+                    disabled={loading || overlay.open || needsLogin}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#3D3129] hover:bg-[#FAF8F5] active:scale-[0.98] transition text-left disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 text-[#735844] shrink-0 ${loading ? 'animate-spin' : ''}`}
+                    />
+                    Muat Ulang
+                  </button>
+                  {isSupabaseEnabled && session && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenHeaderMenu(false);
+                        handleLogout();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#3D3129] hover:bg-[#FDF2F0] hover:text-[#B85C4F] active:scale-[0.98] transition text-left border-t border-[#F3ECE6] mt-0.5 pt-2.5 rounded-t-none"
+                    >
+                      <LogOut className="w-4 h-4 shrink-0" />
+                      Keluar Akun
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
@@ -1185,7 +1352,7 @@ export default function App() {
           </div>
         )}
 
-        <div key={tab} className="tab-fade-in space-y-4">
+        <div key={tab} className={`${navTransition} space-y-4`}>
           {tab === 'dashboard' && (
             <div className="space-y-4">
               <div className="card-pop relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#4B392C] via-[#6E5340] to-[#8C6D56] p-5 text-white shadow-lg shadow-[#6E5340]/20">
@@ -1267,11 +1434,39 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('tabungan')}
+                    className="w-full mt-2.5 rounded-xl bg-white/10 hover:bg-white/15 backdrop-blur-sm border border-white/15 px-3 py-2 text-left active:scale-[0.99] transition"
+                    title="Lihat target tabungan"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                      <span className="inline-flex items-center gap-1.5 text-white/80 font-medium">
+                        <PiggyBank className="w-3.5 h-3.5 text-emerald-200 shrink-0" />
+                        Tabungan bulan ini
+                      </span>
+                      <span className="font-bold text-white truncate">
+                        {labelPersenTabungan}
+                        {!hideSaldo && tabunganBulanIni > 0
+                          ? ` (${rp(tabunganBulanIni)})`
+                          : ''}
+                      </span>
+                    </div>
+                    <div className="relative h-1.5 w-full rounded-full bg-white/15 overflow-hidden mt-1.5">
+                      <div
+                        className="h-full rounded-full bg-emerald-300 transition-all duration-500 ease-out"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, persenTabunganBulanIni))}%`,
+                        }}
+                      />
+                    </div>
+                  </button>
                 </div>
               </div>
 
               <div style={{ animationDelay: "55ms" }} className="card-pop bg-white/70 border border-[#EDE6DF] rounded-3xl p-3 shadow-xs">
-                <QuickMenu onSelect={(menuId) => setTab(menuId)} />
+                <QuickMenu onSelect={(menuId) => navigateTo(menuId)} />
               </div>
 
               <TrenPengeluaranCard
@@ -1297,7 +1492,7 @@ export default function App() {
               tagihan={tagihan}
               setTagihan={setTagihan}
               dompetList={dompetList}
-              onBack={() => setTab('dashboard')}
+              onBack={() => navigateTo('dashboard')}
               onRefreshDashboard={handleRefreshDashboard}
             />
           )}
@@ -1317,6 +1512,7 @@ export default function App() {
                 setOpenAddTx(true);
               }}
               onDelete={handleHapusTx}
+              onDeleteBatch={handleHapusBatchTx}
             />
           )}
 
@@ -1341,7 +1537,7 @@ export default function App() {
               onPay={handleBayarCicilan}
               onAdd={handleTambahCicilan}
               onDelete={handleHapusCicilan}
-              onBack={() => setTab('dashboard')}
+              onBack={() => navigateTo('dashboard')}
             />
           )}
 
@@ -1349,7 +1545,7 @@ export default function App() {
             <KursPage
               kursUSD={kursUSD}
               onApplyKursUSD={updateKursUSD}
-              onBack={() => setTab('dashboard')}
+              onBack={() => navigateTo('dashboard')}
             />
           )}
 
@@ -1361,7 +1557,7 @@ export default function App() {
               onChangeBudgetList={setBudgetList}
               onSaveBudget={handleSimpanBudget}
               onDeleteBudget={handleHapusBudget}
-              onBack={() => setTab('dashboard')}
+              onBack={() => navigateTo('dashboard')}
             />
           )}
 
@@ -1381,7 +1577,7 @@ export default function App() {
               dompetList={dompetList}
               tabunganList={tabunganList}
               onChangeTabunganList={setTabunganList}
-              onBack={() => setTab('dashboard')}
+              onBack={() => navigateTo('dashboard')}
               onRefreshDashboard={handleRefreshDashboard}
               onSaveGoal={handleSimpanTabungan}
               onSetorGoal={handleSetorTabungan}
@@ -1399,7 +1595,7 @@ export default function App() {
               syncMsg={sahamSyncStatus}
               lastSyncAt={lastSahamSyncAt}
               onSync={() => syncSaham({ force: true, silent: false })}
-              onBack={() => setTab('dashboard')}
+              onBack={() => navigateTo('dashboard')}
               onRefreshDashboard={handleRefreshDashboard}
               onSave={handleSimpanSaham}
               onSell={handleJualSaham}
@@ -1410,7 +1606,7 @@ export default function App() {
           {tab === 'perhiasan' && (
             <PerhiasanPage
               perhiasan={dashboard?.perhiasan}
-              onBack={() => setTab('dashboard')}
+              onBack={() => navigateTo('dashboard')}
               onRefreshDashboard={handleRefreshDashboard}
               onSave={handleSimpanPerhiasan}
               onUpdate={handleUpdatePerhiasan}
@@ -1425,40 +1621,50 @@ export default function App() {
       <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white/90 backdrop-blur-lg border-t border-[#EDE6DF] rounded-t-3xl px-3 py-2 flex items-center justify-around z-30 shadow-[0_-4px_20px_rgba(61,49,41,0.05)]">
         <button
           type="button"
-          onClick={() => setTab('dashboard')}
-          className={`flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition active:scale-95 ${
+          onClick={() => navigateTo('dashboard')}
+          className={`flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition-colors duration-200 active:scale-95 ${
             tab === 'dashboard' ? 'text-[#6E5340]' : 'text-[#9A8E85]'
           }`}
         >
           <img
             src="/icons/beranda.png"
             alt="Beranda"
-            className={`w-7 h-7 object-contain transition-all duration-200 ${
+            className={`w-7 h-7 object-contain transition-all duration-250 ${
               tab === 'dashboard'
                 ? 'nav-active-bounce scale-110 opacity-100 drop-shadow-xs'
                 : 'opacity-70 grayscale-[15%]'
             }`}
           />
           <span className="text-[10px] font-semibold">Beranda</span>
+          <span
+            className={`h-0.5 w-4 rounded-full bg-[#6E5340] transition-opacity ${
+              tab === 'dashboard' ? 'nav-active-dot opacity-100' : 'opacity-0'
+            }`}
+          />
         </button>
 
         <button
           type="button"
-          onClick={() => setTab('dompet')}
-          className={`flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition active:scale-95 ${
+          onClick={() => navigateTo('dompet')}
+          className={`flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition-colors duration-200 active:scale-95 ${
             tab === 'dompet' ? 'text-[#6E5340]' : 'text-[#9A8E85]'
           }`}
         >
           <img
             src="/icons/dompet.png"
             alt="Dompet"
-            className={`w-7 h-7 object-contain transition-all duration-200 ${
+            className={`w-7 h-7 object-contain transition-all duration-250 ${
               tab === 'dompet'
                 ? 'nav-active-bounce scale-110 opacity-100 drop-shadow-xs'
                 : 'opacity-70 grayscale-[15%]'
             }`}
           />
           <span className="text-[10px] font-semibold">Dompet</span>
+          <span
+            className={`h-0.5 w-4 rounded-full bg-[#6E5340] transition-opacity ${
+              tab === 'dompet' ? 'nav-active-dot opacity-100' : 'opacity-0'
+            }`}
+          />
         </button>
 
         <div className="flex-1 flex justify-center">
@@ -1493,15 +1699,15 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => setTab('riwayat')}
-          className={`relative flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition active:scale-95 ${
+          onClick={() => navigateTo('riwayat')}
+          className={`relative flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition-colors duration-200 active:scale-95 ${
             tab === 'riwayat' ? 'text-[#6E5340]' : 'text-[#9A8E85]'
           }`}
         >
           <img
             src="/icons/transaksi.png"
             alt="Transaksi"
-            className={`w-7 h-7 object-contain transition-all duration-200 ${
+            className={`w-7 h-7 object-contain transition-all duration-250 ${
               tab === 'riwayat'
                 ? 'nav-active-bounce scale-110 opacity-100 drop-shadow-xs'
                 : 'opacity-70 grayscale-[15%]'
@@ -1513,25 +1719,35 @@ export default function App() {
             </span>
           )}
           <span className="text-[10px] font-semibold">Transaksi</span>
+          <span
+            className={`h-0.5 w-4 rounded-full bg-[#6E5340] transition-opacity ${
+              tab === 'riwayat' ? 'nav-active-dot opacity-100' : 'opacity-0'
+            }`}
+          />
         </button>
 
         <button
           type="button"
-          onClick={() => setTab('profile')}
-          className={`flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition active:scale-95 ${
+          onClick={() => navigateTo('profile')}
+          className={`flex flex-col items-center gap-0.5 flex-1 py-1 rounded-2xl transition-colors duration-200 active:scale-95 ${
             tab === 'profile' ? 'text-[#6E5340]' : 'text-[#9A8E85]'
           }`}
         >
           <img
             src="/icons/profil.png"
             alt="Profil"
-            className={`w-7 h-7 object-contain transition-all duration-200 ${
+            className={`w-7 h-7 object-contain transition-all duration-250 ${
               tab === 'profile'
                 ? 'nav-active-bounce scale-110 opacity-100 drop-shadow-xs'
                 : 'opacity-70 grayscale-[15%]'
             }`}
           />
           <span className="text-[10px] font-semibold">Profil</span>
+          <span
+            className={`h-0.5 w-4 rounded-full bg-[#6E5340] transition-opacity ${
+              tab === 'profile' ? 'nav-active-dot opacity-100' : 'opacity-0'
+            }`}
+          />
         </button>
       </nav>
 
@@ -1637,6 +1853,7 @@ export default function App() {
         onRefreshDashboard={handleRefreshDashboard}
         onRestore={handleRestoreTrash}
         onDeletePermanent={handleHapusPermanenTrash}
+        onDeletePermanentBatch={handleHapusBatchTrash}
       />
 
       {toast && (

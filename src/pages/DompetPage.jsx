@@ -67,6 +67,13 @@ function resolveCurrency(item) {
   return 'IDR';
 }
 
+// Memformat nomor rekening agar hanya menampilkan 4 digit terakhir
+function formatMaskedRekening(raw) {
+  const digits = String(raw || '').replace(/\s+/g, '');
+  if (!digits) return '';
+  return `•••• •••• ${digits.slice(-4)}`;
+}
+
 // Memformat nominal saldo sesuai mata uang dan status sembunyikan saldo
 function formatMoneyByCurrency(amount, currency, hideSaldo) {
   if (hideSaldo) return `${currency === 'IDR' ? 'Rp' : currency} ••••••`;
@@ -106,6 +113,7 @@ export default function DompetPage({
     kode: '',
     nama: '',
     jenis: 'Bank',
+    nomorRekening: '',
     saldo: '',
     saldoAwal: '0',
     catatan: '',
@@ -120,6 +128,9 @@ export default function DompetPage({
         .trim()
         .toUpperCase(),
       _nama: String(item?.nama || item?.Nama_Dompet || item?.kode || '').trim(),
+      _nomorRekening: String(
+        item?.nomorRekening || item?.nomor_rekening || '',
+      ).trim(),
       _jenis: resolveJenis(item),
       _currency: resolveCurrency(item),
       _saldo: getSaldoItem(item),
@@ -149,7 +160,7 @@ export default function DompetPage({
       if (filterJenis !== 'ALL' && item._jenis !== filterJenis) return false;
       if (!q) return true;
       const hay =
-        `${item._kode} ${item._nama} ${item._jenis} ${item._currency} ${item?.catatan || ''}`.toLowerCase();
+        `${item._kode} ${item._nama} ${item._jenis} ${item._currency} ${item._nomorRekening} ${item?.catatan || ''}`.toLowerCase();
       return hay.includes(q);
     });
   }, [normalizedList, query, filterJenis]);
@@ -167,6 +178,7 @@ export default function DompetPage({
       kode: '',
       nama: '',
       jenis: 'Bank',
+      nomorRekening: '',
       saldo: '',
       saldoAwal: '0',
       catatan: '',
@@ -184,6 +196,7 @@ export default function DompetPage({
       kode: item._kode,
       nama: item._nama,
       jenis: item._jenis,
+      nomorRekening: item._nomorRekening || '',
       saldo: String(item._saldo),
       saldoAwal: String(item._saldoAwal ?? 0),
       catatan: item?.catatan || '',
@@ -202,6 +215,7 @@ export default function DompetPage({
     if (!kodeClean || !namaClean) return false;
 
     const logoClean = String(form.logoUrl || '').trim();
+    const nomorRekeningClean = String(form.nomorRekening || '').trim();
     const saldoNum = Number(form.saldo) || 0;
     const saldoAwalNum = Number(form.saldoAwal);
 
@@ -212,6 +226,7 @@ export default function DompetPage({
       nama: namaClean,
       Nama_Dompet: namaClean,
       jenis: form.jenis || 'Bank',
+      nomorRekening: nomorRekeningClean,
       saldo: saldoNum,
       saldoAkhir: saldoNum,
       saldoAwal: Number.isFinite(saldoAwalNum)
@@ -505,7 +520,8 @@ export default function DompetPage({
                             <Wifi className="w-3.5 h-3.5 rotate-90 opacity-80" />
                           </span>
                           <span className="font-mono tracking-widest tabular-nums">
-                            •••• •••• {item._kode.slice(-4).padEnd(4, '0')}
+                            {formatMaskedRekening(item._nomorRekening) ||
+                              'Belum ada no. rekening'}
                           </span>
                         </div>
 
@@ -687,6 +703,27 @@ export default function DompetPage({
                 placeholder="BCA Tahapan / GoPay Keluarga"
                 className="w-full px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#EDE6DF] text-xs"
               />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-[#735844] mb-1">
+                Nomor Rekening (Opsional)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={form.nomorRekening}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, nomorRekening: e.target.value }))
+                }
+                placeholder="Contoh: 1234567890"
+                className="w-full px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#EDE6DF] text-xs font-mono"
+              />
+              <p className="text-[10px] text-[#8A7E75] mt-1">
+                {form.nomorRekening.trim()
+                  ? `Tampil di kartu: ${formatMaskedRekening(form.nomorRekening)}`
+                  : 'Di kartu hanya 4 digit terakhir yang ditampilkan.'}
+              </p>
             </div>
 
             <div>

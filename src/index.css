@@ -23,11 +23,66 @@ body {
 @keyframes tabFadeIn {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translate3d(0, 8px, 0) scale(0.992);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes tabSlideLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes tabSlideRight {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pagePushIn {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pagePopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-8px, -4px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes navDotIn {
+  from {
+    opacity: 0;
+    transform: scaleX(0.3);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
   }
 }
 
@@ -129,7 +184,32 @@ body {
 }
 
 .tab-fade-in {
-  animation: tabFadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: tabFadeIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.tab-slide-left {
+  animation: tabSlideLeft 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.tab-slide-right {
+  animation: tabSlideRight 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.page-push-in {
+  animation: pagePushIn 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.page-pop-in {
+  animation: pagePopIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.nav-active-dot {
+  animation: navDotIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .card-pop {
@@ -171,6 +251,11 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .tab-fade-in,
+  .tab-slide-left,
+  .tab-slide-right,
+  .page-push-in,
+  .page-pop-in,
+  .nav-active-dot,
   .card-pop,
   .hero-orb-1,
   .hero-orb-2,
@@ -180,6 +265,241 @@ body {
   .live-dot,
   .icon-pop,
   .nav-active-bounce {
+    animation: none !important;
+  }
+}
+
+/* =========================================================================
+   DARK THEME (Warm Espresso — selaras dengan identitas NataQ)
+   ========================================================================= */
+html.dark {
+  color-scheme: dark;
+  --bg: #17120f;
+  --card: #221b17;
+  --border: #3a2e26;
+  --primary: #c4a07f;
+  --nude-soft: #2c231d;
+  --text: #f3ece5;
+  --muted: #b0a296;
+  --green: #7cc493;
+  --red: #e38a7d;
+}
+
+html.dark body {
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+/* Surfaces & backgrounds */
+html.dark .bg-white {
+  background-color: #221b17;
+}
+html.dark .bg-white\/95 {
+  background-color: rgba(34, 27, 23, 0.95);
+}
+html.dark .bg-white\/90 {
+  background-color: rgba(34, 27, 23, 0.9);
+}
+html.dark .bg-white\/70 {
+  background-color: rgba(34, 27, 23, 0.78);
+}
+html.dark .bg-\[\#FAF8F5\] {
+  background-color: #17120f;
+}
+html.dark .bg-\[\#FAF8F5\]\/85 {
+  background-color: rgba(23, 18, 15, 0.88);
+}
+html.dark .bg-\[\#F3ECE5\],
+html.dark .bg-\[\#F3ECE6\],
+html.dark .bg-\[\#EFE7DF\] {
+  background-color: #2c231d;
+}
+html.dark .bg-\[\#F3ECE5\]\/60 {
+  background-color: rgba(44, 35, 29, 0.7);
+}
+html.dark .bg-\[\#F7F2EC\],
+html.dark .hover\:bg-\[\#F7F2EC\]:hover {
+  background-color: #312720;
+}
+html.dark .bg-\[\#E5DAD0\] {
+  background-color: #46382e;
+}
+html.dark .bg-\[\#FDF2F0\] {
+  background-color: rgba(184, 92, 79, 0.16);
+}
+html.dark .bg-\[\#FFF8EC\],
+html.dark .bg-\[\#FFF8EC\]\/90 {
+  background-color: rgba(217, 119, 6, 0.16);
+}
+html.dark .hover\:bg-\[\#FDF0D5\]:hover {
+  background-color: rgba(217, 119, 6, 0.24);
+}
+html.dark .bg-\[\#F3ECE5\]\/80 {
+  background-color: rgba(58, 46, 38, 0.85);
+}
+html.dark .hover\:bg-\[\#EAE0D5\]:hover {
+  background-color: #46382e;
+}
+html.dark .hover\:bg-\[\#F5F1EB\]:hover {
+  background-color: #2c231d;
+}
+html.dark .bg-\[\#3D3129\] {
+  background-color: #8c6d56;
+}
+html.dark .border-\[\#3D3129\] {
+  border-color: #a6846b;
+}
+html.dark .bg-amber-100 {
+  background-color: rgba(217, 119, 6, 0.22);
+}
+html.dark .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.22);
+}
+
+/* Hover backgrounds */
+html.dark .hover\:bg-\[\#FAF8F5\]:hover {
+  background-color: #2c231d;
+}
+html.dark .hover\:bg-\[\#F3ECE5\]\/60:hover {
+  background-color: #342922;
+}
+html.dark .hover\:bg-\[\#FDF2F0\]:hover {
+  background-color: rgba(184, 92, 79, 0.22);
+}
+
+/* Borders & dividers */
+html.dark .border-\[\#EDE6DF\],
+html.dark .border-\[\#EDE6DF\]\/80,
+html.dark .border-\[\#EDE6DF\]\/60,
+html.dark .border-\[\#F3ECE6\],
+html.dark .border-\[\#E5DAD0\],
+html.dark .border-\[\#E2D5C8\],
+html.dark .border-\[\#D8CABD\] {
+  border-color: #3a2e26;
+}
+html.dark .border-\[\#FAF8F5\] {
+  border-color: #17120f;
+}
+html.dark .divide-\[\#F3ECE6\] > :not(:first-child) {
+  border-color: #3a2e26;
+}
+
+/* Typography */
+html.dark .text-\[\#2E241E\] {
+  color: #f6efe8;
+}
+html.dark .text-\[\#3D3129\],
+html.dark .text-\[\#4A3B31\] {
+  color: #ece2d8;
+}
+html.dark .text-\[\#5C4636\],
+html.dark .text-\[\#6E5340\] {
+  color: #dfc6ad;
+}
+html.dark .text-\[\#735844\],
+html.dark .text-\[\#8C6D56\] {
+  color: #d2b397;
+}
+html.dark .text-\[\#8A7E75\] {
+  color: #b0a296;
+}
+html.dark .text-\[\#9A8E85\] {
+  color: #9e8f83;
+}
+html.dark .hover\:text-\[\#5C4636\]:hover {
+  color: #f3ece5;
+}
+
+/* Semantic accent text */
+html.dark .text-\[\#4F7A5E\],
+html.dark .text-\[\#3B5E47\] {
+  color: #7cc493;
+}
+html.dark .text-\[\#B85C4F\] {
+  color: #e38a7d;
+}
+html.dark .text-\[\#B45309\],
+html.dark .text-amber-800 {
+  color: #f5b963;
+}
+html.dark .text-emerald-700 {
+  color: #6ee7b7;
+}
+
+/* Inputs, selects, textareas */
+html.dark input,
+html.dark select,
+html.dark textarea {
+  color-scheme: dark;
+}
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #8f8074;
+}
+
+/* Keep icons legible inside dark inputs */
+html.dark .bg-\[\#FAF8F5\] input.bg-white,
+html.dark .bg-\[\#FAF8F5\] select.bg-white {
+  background-color: #221b17;
+}
+
+/* SlideToSaveButton shimmer contrast on dark track */
+html.dark .sts-shimmer-text {
+  background-image: linear-gradient(
+    110deg,
+    rgba(226, 200, 174, 0.72) 28%,
+    rgba(255, 255, 255, 0.98) 50%,
+    rgba(226, 200, 174, 0.72) 72%
+  );
+}
+html.dark .shadow-\[0_-4px_20px_rgba\(61\,49\,41\,0\.05\)\] {
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* Recharts tooltip & grid readability in dark mode */
+html.dark .recharts-cartesian-grid line {
+  stroke: #3a2e26;
+}
+html.dark .recharts-text {
+  fill: #b0a296;
+}
+
+/* Smooth cross-fade transition when switching Light / Dark theme */
+html.theme-transition,
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition:
+    background-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    fill 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    stroke 320ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+@keyframes themeIconSwap {
+  0% {
+    opacity: 0;
+    transform: rotate(-45deg) scale(0.6);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+.theme-icon-swap {
+  animation: themeIconSwap 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.theme-transition,
+  html.theme-transition *,
+  html.theme-transition *::before,
+  html.theme-transition *::after,
+  .theme-icon-swap {
+    transition: none !important;
     animation: none !important;
   }
 }

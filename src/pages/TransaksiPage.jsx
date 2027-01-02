@@ -13,6 +13,8 @@ import {
   ArrowUpRight,
   ArrowRightLeft,
   Loader2,
+  Check,
+  CheckSquare,
 } from 'lucide-react';
 import TxDetailModal from '../components/TxDetailModal';
 
@@ -128,6 +130,7 @@ export default function TransaksiPage({
   onMarkAllRead,
   onEdit,
   onDelete,
+  onDeleteBatch,
 }) {
   const [fSearch, setFSearch] = useState('');
   const [fAktor, setFAktor] = useState('');
@@ -141,6 +144,9 @@ export default function TransaksiPage({
   const [closedDates, setClosedDates] = useState({});
   const [selectedTx, setSelectedTx] = useState(null);
   const [markingAll, setMarkingAll] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [deletingBatch, setDeletingBatch] = useState(false);
 
   const walletNameMap = useMemo(() => {
     const map = {};
@@ -372,6 +378,61 @@ export default function TransaksiPage({
     }
   };
 
+  const visibleItems = useMemo(
+    () => filtered.slice(0, limit).filter((t) => Boolean(t?.id)),
+    [filtered, limit],
+  );
+  const allVisibleSelected =
+    visibleItems.length > 0 &&
+    visibleItems.every((t) => selectedIds.has(String(t.id)));
+
+  const toggleSelectId = (id) => {
+    const key = String(id || '');
+    if (!key) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(visibleItems.map((t) => String(t.id))));
+    }
+  };
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelectedIds(new Set());
+  };
+
+  const handleHapusTerpilih = async () => {
+    if (selectedIds.size === 0 || deletingBatch) return;
+    const targets = normalizedTxList.filter((t) =>
+      selectedIds.has(String(t?.id || '')),
+    );
+    if (targets.length === 0) return;
+
+    setDeletingBatch(true);
+    try {
+      if (onDeleteBatch) {
+        const ok = await onDeleteBatch(targets);
+        if (ok) exitSelectMode();
+      } else if (onDelete) {
+        for (const t of targets) {
+          await onDelete(t);
+        }
+        exitSelectMode();
+      }
+    } finally {
+      setDeletingBatch(false);
+    }
+  };
+
   const controlClass =
     'w-full min-w-0 h-10 text-xs px-3 rounded-xl border border-[#EDE6DF] bg-[#FAF8F5] text-[#3D3129] outline-none box-border transition focus:border-[#8C6D56]';
 
@@ -417,28 +478,48 @@ export default function TransaksiPage({
           </button>
         </div>
 
-        {/* Quick Filter Chips */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-          {QUICK_TYPES.map((opt) => {
-            const active = fTipe === opt.id;
-            return (
-              <button
-                key={opt.id || 'all'}
-                type="button"
-                onClick={() => {
-                  setFTipe(opt.id);
-                  setLimit(7);
-                }}
-                className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border whitespace-nowrap transition-all duration-200 active:scale-95 ${
-                  active
-                    ? 'bg-[#3D3129] text-white border-[#3D3129]'
-                    : 'bg-[#FAF8F5] text-[#6E5340] border-[#EDE6DF] hover:bg-[#F3ECE5]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
+        {/* Quick Filter Chips + Toggle Mode Pilih */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar min-w-0">
+            {QUICK_TYPES.map((opt) => {
+              const active = fTipe === opt.id;
+              return (
+                <button
+                  key={opt.id || 'all'}
+                  type="button"
+                  onClick={() => {
+                    setFTipe(opt.id);
+                    setLimit(7);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border whitespace-nowrap transition-all duration-200 active:scale-95 ${
+                    active
+                      ? 'bg-[#3D3129] text-white border-[#3D3129]'
+                      : 'bg-[#FAF8F5] text-[#6E5340] border-[#EDE6DF] hover:bg-[#F3ECE5]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {filtered.length > 0 && (onDeleteBatch || onDelete) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (selectMode) exitSelectMode();
+                else setSelectMode(true);
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold border whitespace-nowrap shrink-0 transition-all duration-200 active:scale-95 ${
+                selectMode
+                  ? 'bg-[#B85C4F] text-white border-[#B85C4F]'
+                  : 'bg-[#FAF8F5] text-[#735844] border-[#EDE6DF] hover:bg-[#F3ECE5]'
+              }`}
+            >
+              <CheckSquare className="w-3 h-3" />
+              {selectMode ? 'Batal' : 'Pilih'}
+            </button>
+          )}
         </div>
 
         {/* Panel Filter Lengkap */}
@@ -625,8 +706,39 @@ export default function TransaksiPage({
         </div>
       </div>
 
+      {/* Toolbar Aksi Hapus Terpilih */}
+      {selectMode && (
+        <div className="tab-fade-in bg-white border border-[#B85C4F]/35 rounded-2xl px-3.5 py-2.5 shadow-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={toggleSelectAll}
+              className="text-xs font-bold text-[#735844] hover:underline shrink-0"
+            >
+              {allVisibleSelected ? 'Kosongkan' : 'Pilih Semua'}
+            </button>
+            <span className="text-[11px] text-[#8A7E75] truncate">
+              {selectedIds.size} dipilih
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={selectedIds.size === 0 || deletingBatch}
+            onClick={handleHapusTerpilih}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#B85C4F] text-white text-xs font-bold active:scale-95 transition disabled:opacity-45 shrink-0"
+          >
+            {deletingBatch ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="w-3.5 h-3.5" />
+            )}
+            Hapus{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+          </button>
+        </div>
+      )}
+
       {/* Tombol Baca Semua */}
-      {onMarkAllRead && unreadFilteredIds.length > 0 && (
+      {!selectMode && onMarkAllRead && unreadFilteredIds.length > 0 && (
         <button
           type="button"
           onClick={handleBacaSemua}
@@ -693,26 +805,46 @@ export default function TransaksiPage({
                         const itemCount = countTxItems(t);
                         const isNew = !isTf && !isSudahDibaca(t, aktorAktif);
                         const isMasuk = !isTf && t.tipe === 'MASUK';
+                        const isChecked = selectedIds.has(String(t.id || ''));
 
                         return (
                           <div
                             key={t.id || idx}
                             role="button"
                             tabIndex={0}
-                            onClick={() => openDetail(t)}
+                            onClick={() =>
+                              selectMode ? toggleSelectId(t.id) : openDetail(t)
+                            }
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
-                                openDetail(t);
+                                if (selectMode) toggleSelectId(t.id);
+                                else openDetail(t);
                               }
                             }}
                             className={`group px-3.5 py-3 flex items-center justify-between gap-2.5 cursor-pointer transition-all duration-200 ${
-                              isNew
-                                ? 'bg-[#FFF8EC]/90 hover:bg-[#FDF0D5]'
-                                : 'hover:bg-[#FAF8F5] active:scale-[0.995]'
+                              selectMode && isChecked
+                                ? 'bg-[#B85C4F]/10'
+                                : isNew
+                                  ? 'bg-[#FFF8EC]/90 hover:bg-[#FDF0D5]'
+                                  : 'hover:bg-[#FAF8F5] active:scale-[0.995]'
                             }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
+                              {selectMode && (
+                                <span
+                                  className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition ${
+                                    isChecked
+                                      ? 'bg-[#B85C4F] border-[#B85C4F] text-white'
+                                      : 'bg-white border-[#D8CABD]'
+                                  }`}
+                                >
+                                  {isChecked && (
+                                    <Check className="w-3 h-3" strokeWidth={3} />
+                                  )}
+                                </span>
+                              )}
+
                               <div
                                 className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${
                                   isTf
@@ -775,34 +907,38 @@ export default function TransaksiPage({
                                 {isTf ? '' : isMasuk ? '+' : '-'}
                                 {rp(t.nominal)}
                               </div>
-                              <button
-                                type="button"
-                                disabled={deletingTxId === t.id}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onEdit && onEdit(t);
-                                }}
-                                className="p-1.5 rounded-lg bg-[#F3ECE5]/80 text-[#8C6D56] hover:bg-[#EAE0D5] active:scale-90 transition disabled:opacity-40"
-                                title="Edit"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={deletingTxId === t.id}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onDelete && onDelete(t);
-                                }}
-                                className="p-1.5 rounded-lg bg-[#B85C4F]/10 text-[#B85C4F] hover:bg-[#B85C4F]/20 active:scale-90 transition disabled:opacity-70"
-                                title="Hapus"
-                              >
-                                {deletingTxId === t.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                )}
-                              </button>
+                              {!selectMode && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={deletingTxId === t.id}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onEdit && onEdit(t);
+                                    }}
+                                    className="p-1.5 rounded-lg bg-[#F3ECE5]/80 text-[#8C6D56] hover:bg-[#EAE0D5] active:scale-90 transition disabled:opacity-40"
+                                    title="Edit"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={deletingTxId === t.id}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onDelete && onDelete(t);
+                                    }}
+                                    className="p-1.5 rounded-lg bg-[#B85C4F]/10 text-[#B85C4F] hover:bg-[#B85C4F]/20 active:scale-90 transition disabled:opacity-70"
+                                    title="Hapus"
+                                  >
+                                    {deletingTxId === t.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </div>
                         );

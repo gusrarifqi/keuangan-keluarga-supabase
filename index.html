@@ -18,6 +18,18 @@
 
     <script>
       (function () {
+        try {
+          if (localStorage.getItem('nataq_theme') === 'dark') {
+            document.documentElement.classList.add('dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#17120F');
+          }
+        } catch (e) {}
+      })();
+    </script>
+
+    <script>
+      (function () {
         const host = window.location.hostname;
         const isLocal = host === 'localhost' || host === '127.0.0.1';
         const appId = '%VITE_ONESIGNAL_APP_ID%';

@@ -326,6 +326,7 @@ async function fetchDashboardSupabase(familyId) {
     kode: w.kode,
     nama: w.nama_dompet,
     nama_dompet: w.nama_dompet,
+    nomorRekening: w.nomor_rekening || '',
     saldoAwal: Number(w.saldo_awal) || 0,
     saldo: Number(w.saldo_akhir) || 0,
     saldo_akhir: Number(w.saldo_akhir) || 0,
@@ -1123,12 +1124,16 @@ export async function apiPost(action, payload = {}) {
       .replace(/\s+/g, '_');
     const saldoAwal = Number(payload.saldoAwal ?? payload.saldo_awal) || 0;
     const saldoAkhir = Number(payload.saldo ?? payload.saldo_akhir ?? saldoAwal) || 0;
+    const nomorRekening = String(
+      payload.nomorRekening ?? payload.nomor_rekening ?? '',
+    ).trim();
 
     const { error } = await supabase.from('dompet').upsert(
       {
         family_id: familyId,
         kode,
         nama_dompet: payload.nama || payload.nama_dompet || kode.toUpperCase(),
+        nomor_rekening: nomorRekening || null,
         saldo_awal: saldoAwal,
         saldo_akhir: saldoAkhir,
         updated_at: new Date().toISOString(),
